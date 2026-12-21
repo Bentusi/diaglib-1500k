@@ -115,6 +115,10 @@ static const char *const g_err_text[] = {
     [ERR_DIAG_BUDGET]                     = "slice estimated time exceeds the window budget",
     [ERR_DIAG_WS_OVERLAP]                 = "RAM diagnostic workspace out of range",
     [ERR_DIAG_RANGE]                      = "peripheral channel out of range",
+    [ERR_UART_LOOPBACK]                   = "UART internal loopback byte mismatch/timeout",
+    [ERR_UART_TRAFFIC]                    = "UART traffic watch: line error (OE/PE/FE) observed",
+    [ERR_GMAC_LOOPBACK]                   = "GMAC internal loopback frame mismatch",
+    [ERR_DDR_ECC]                         = "DDR ECC error counter growing or uncorrectable error",
 };
 
 #define ERR_TEXT_COUNT (sizeof(g_err_text) / sizeof(g_err_text[ 0 ]))

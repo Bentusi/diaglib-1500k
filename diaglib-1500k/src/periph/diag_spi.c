@@ -16,8 +16,10 @@
  * CYCLE_READ 只标"上电配好、运行期不再改"的控制/时序类寄存器：
  *   SPCR 的 SPIE(bit5) 与 SPSR 的忙标志都不在掩码内或整条不标，
  *   CTRL/CMD/BUF 在每次传输中都会变，属易失项，不做基线比对。 */
+/* SPCR 的 INIT_VALUE 基线取"引导已使能该控制器"之后的值（bit6=SPE 已置起，位序 [待手册核对]）：
+ * 外挂 NOR 的通道必然是被 bootloader 起过的，否则功能级 SPI NOR 诊断会按"板级前提未满足"跳过。 */
 static reg_t spi_reg[] = {
-    {"SPCR", 0x0000000000000010, 0x00, 0x00000000000000DF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SPCR", 0x0000000000000050, 0x00, 0x00000000000000DF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"SPSR", 0x0000000000000005, 0x01, 0x000000000000000F, 8, INIT_VALUE | READ_ONLY, 0},
     {"Tx/RxFIFO", 0x0000000000000000, 0x02, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
     {"SPER", 0x0000000000000000, 0x03, 0x00000000000000C7, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},

@@ -1,7 +1,6 @@
 # 构建产物
 build/
-build-host/
-build-arm/
+build-*/
 *.o
 *.a
 *.d

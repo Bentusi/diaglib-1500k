@@ -31,6 +31,9 @@ void diag_config_bind_board(const diag_board_conf_t *board);
 /* 查某外设组的板级约束，未列出返回 NULL */
 const diag_periph_conf_t *diag_board_periph(const char *group);
 
+/* 某能力位是否具备（未绑定板级配置时一律为 0） */
+int diag_board_feat(uint32_t bit);
+
 /* ---- 移植层包装：端口未提供对应回调时安全退化 ---- */
 
 /* 无端口时返回 0，调用方据此跳过耗时核算 */

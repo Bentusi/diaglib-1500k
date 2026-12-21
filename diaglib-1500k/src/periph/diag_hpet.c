@@ -13,19 +13,21 @@
 /* hpet寄存器描述
  * CYCLE_READ 项：general_cap_id 是只读能力/版本号（最硬的基线），
  * general_config 与 timer*_config 为初始化后固定的配置位；
- * main_counter 与 comparator 持续计数/被业务装载，整条不比对，
- * general_int_sts 为实时中断状态。 */
+ * main_counter 与 comparator 持续计数/被业务装载，整条不比对。
+ *   main_counter 标 NO_NEED_DIAG 而不是 READ_WRITE：计数器是硬件在推的，写进去立刻被覆盖，
+ *   "写模板回读"在任何真机上都不可能通过；它是否真的在走数由功能级 feat_hpet_cmp 负责证明。
+ *   comparator 属 KEEP_RO：写了会打歪业务定时器，且装载值本身随定时周期变化，不可比对。 */
 static reg_t hpet_reg[] = {
     {"general_cap_id", 0x0000000000142203, 0x0000, 0xffffffffffff3fff, 64, INIT_VALUE | CYCLE_READ, 0},
     {"general_config", 0x0000000000000000, 0x0010, 0x0000000000000001, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"general_int_sts", 0x0000000000000000, 0x0020, 0x0000000000000007, 64, NO_NEED_DIAG, 0},
-    {"main_counter", 0x0000000000000000, 0x00F0, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"main_counter", 0x0000000000000000, 0x00F0, 0x00000000ffffffff, 64, NO_NEED_DIAG, 0},
     {"timer0_config", 0x0000000000000010, 0x0100, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
-    {"timer0_comparator", 0x0000000000000000, 0x0108, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer0_comparator", 0x0000000000000000, 0x0108, 0x00000000ffffffff, 64, KEEP_RO, 0},
     {"timer1_config", 0x0000000000000000, 0x0120, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
-    {"timer1_comparator", 0x0000000000000000, 0x0128, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer1_comparator", 0x0000000000000000, 0x0128, 0x00000000ffffffff, 64, KEEP_RO, 0},
     {"timer2_config", 0x0000000000000000, 0x0140, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
-    {"timer2_comparator", 0x0000000000000000, 0x0148, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer2_comparator", 0x0000000000000000, 0x0148, 0x00000000ffffffff, 64, KEEP_RO, 0},
 };
 #define HPET_REG_SIZE (sizeof(hpet_reg) / sizeof(hpet_reg[ 0 ]))
 

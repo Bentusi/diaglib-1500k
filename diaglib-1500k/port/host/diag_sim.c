@@ -20,6 +20,8 @@
 #include "diaglib/conf_reg.h"
 #include "diaglib/inst_diag.h"
 #include "diaglib/gen_reg_diag.h"
+#include "diag_sim.h"
+#include "sim/sim_dev.h"
 
 /* ---- 寄存器单元模型 ---- */
 
@@ -39,6 +41,31 @@ typedef struct
 } sim_cell_t;
 
 static sim_cell_t g_cells[ SIM_SLOTS ];
+
+/* ---- 行为模型挂载（数据通路仿真）---- */
+
+#define SIM_MAX_HOOKS (96u)
+#define SIM_MAX_RAM   (8u)
+
+typedef struct
+{
+    uint64_t        key; /* 归一化地址，精确匹配 */
+    diag_sim_rd_fn  rd;
+    diag_sim_wr_fn  wr;
+    void           *ctx;
+    uint8_t         used;
+} sim_hook_t;
+
+typedef struct
+{
+    uint64_t first; /* 归一化首地址 */
+    uint64_t last;  /* 归一化末地址（含） */
+    uint8_t  used;
+} sim_ram_t;
+
+static sim_hook_t g_hooks[ SIM_MAX_HOOKS ];
+static sim_ram_t  g_rams[ SIM_MAX_RAM ];
+static uint32_t   g_faults;
 
 static uint64_t g_reads;
 static uint64_t g_writes;
@@ -103,6 +130,145 @@ static int sim_alt_active(const sim_cell_t *c, uint64_t key)
     return ((mode->val & c->mode_mask) == c->mode_val) ? 1 : 0;
 }
 
+/* 该地址是否落在显式声明的 RAM 区间内（RAM 区间未种子过的单元按全 1 可写处理） */
+static int sim_in_ram(uint64_t key)
+{
+    uint32_t i;
+
+    for (i = 0; i < SIM_MAX_RAM; i++)
+    {
+        if (g_rams[ i ].used && (key >= g_rams[ i ].first) && (key <= g_rams[ i ].last))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const sim_hook_t *sim_hook_find(uint64_t key)
+{
+    uint32_t i;
+
+    for (i = 0; i < SIM_MAX_HOOKS; i++)
+    {
+        if (g_hooks[ i ].used && (g_hooks[ i ].key == key))
+        {
+            return &g_hooks[ i ];
+        }
+    }
+    return NULL;
+}
+
+void diag_sim_attach(uint64_t addr, diag_sim_rd_fn rd, diag_sim_wr_fn wr, void *ctx)
+{
+    uint64_t key  = sim_key(addr);
+    uint32_t i;
+
+    for (i = 0; i < SIM_MAX_HOOKS; i++)
+    {
+        if (g_hooks[ i ].used && (g_hooks[ i ].key == key))
+        {
+            break; /* 同一地址重复挂载：覆盖 */
+        }
+        if (!g_hooks[ i ].used)
+        {
+            break;
+        }
+    }
+    if (i >= SIM_MAX_HOOKS)
+    {
+        fprintf(stderr, "[sim] hook table full\n");
+        return;
+    }
+    g_hooks[ i ].used = 1;
+    g_hooks[ i ].key  = key;
+    g_hooks[ i ].rd   = rd;
+    g_hooks[ i ].wr   = wr;
+    g_hooks[ i ].ctx  = ctx;
+}
+
+void diag_sim_ram(uint64_t base, uint32_t size)
+{
+    uint32_t i;
+
+    for (i = 0; i < SIM_MAX_RAM; i++)
+    {
+        if (!g_rams[ i ].used)
+        {
+            break;
+        }
+    }
+    if (i >= SIM_MAX_RAM)
+    {
+        fprintf(stderr, "[sim] ram window table full\n");
+        return;
+    }
+    g_rams[ i ].used  = 1;
+    g_rams[ i ].first = sim_key(base);
+    g_rams[ i ].last  = sim_key(base) + ((size != 0u) ? (size - 1u) : 0u);
+}
+
+/* 模型读写单元存储的直通道：不查行为回调、不计费、不计数，
+   避免"模型读自己被挂的地址"造成递归，也避免模型内部访问把时基带偏 */
+uint64_t diag_sim_cell_read(uint64_t addr, uint32_t width)
+{
+    sim_cell_t *c    = sim_cell(sim_key(addr), 0);
+    uint64_t    mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
+    uint64_t    raw  = 0;
+
+    if (c != NULL)
+    {
+        raw = sim_alt_active(c, sim_key(addr)) ? c->alt_val : c->val;
+    }
+    return raw & mask;
+}
+
+void diag_sim_cell_write_raw(uint64_t addr, uint32_t width, uint64_t val)
+{
+    sim_cell_t *c    = sim_cell(sim_key(addr), 1);
+    uint64_t    mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
+
+    if (c == NULL)
+    {
+        return;
+    }
+    if (sim_alt_active(c, sim_key(addr)))
+    {
+        c->alt_val = (c->alt_val & ~(c->alt_writable & mask)) | (val & (c->alt_writable & mask));
+    }
+    else if (sim_in_ram(sim_key(addr)) && (c->writable == 0))
+    {
+        /* RAM 区间：整字节可写（模型直接落数据，不走"表里是否标 READ_WRITE"的判定） */
+        c->val = (c->val & ~mask) | (val & mask);
+    }
+    else
+    {
+        c->val = (c->val & ~(c->writable & mask)) | (val & (c->writable & mask));
+    }
+}
+
+void diag_sim_fault(uint32_t bit, int on)
+{
+    if (on)
+    {
+        g_faults |= bit;
+    }
+    else
+    {
+        g_faults &= ~bit;
+    }
+}
+
+uint32_t diag_sim_faulted(void)
+{
+    return g_faults;
+}
+
+void diag_sim_fault_all(int on)
+{
+    g_faults = on ? 0xFFFFFFFFu : 0u;
+}
+
 /*
  * 模拟时基：按"模型访问量"计费，而不是每次调用 +1us。
  * 这样一次寄存器级诊断的耗时与其访问条数成正比，调度器的窗口时间窗才会真的生效，
@@ -126,29 +292,50 @@ void diag_sim_burn_us(uint32_t us)
     g_now_base += us;
 }
 
+/* 移植层的忙等延时：推进虚拟时基，行为模型据此懒计算（门控、移位、计数） */
+void diag_port_delay_us(uint32_t us)
+{
+    g_now_base += us;
+}
+
+uint64_t diag_sim_now(void)
+{
+    return g_now_base;
+}
+
 uint64_t diag_sim_read(uint64_t addr, uint32_t width)
 {
-    sim_cell_t *c    = sim_cell(sim_key(addr), 1);
-    uint64_t    raw  = 0;
-    uint64_t    mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
+    uint64_t           key = sim_key(addr);
+    const sim_hook_t  *h   = sim_hook_find(key);
+    sim_cell_t        *c;
+    uint64_t           raw  = 0;
+    uint64_t           mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
 
-    if (c != NULL)
-    {
-        raw = sim_alt_active(c, sim_key(addr)) ? c->alt_val : c->val;
-    }
     g_reads++;
     charge_time();
     if (diag_phase() == DIAG_PHASE_RUN)
     {
         g_run_reads++;
     }
+    /* 挂了行为模型的地址：由模型给出物理响应（计数、移位、DMA 回填等） */
+    if ((h != NULL) && (h->rd != NULL))
+    {
+        return h->rd(addr, width, h->ctx) & mask;
+    }
+    c = sim_cell(key, 1);
+    if (c != NULL)
+    {
+        raw = sim_alt_active(c, key) ? c->alt_val : c->val;
+    }
     return raw & mask;
 }
 
 void diag_sim_write(uint64_t addr, uint32_t width, uint64_t val)
 {
-    sim_cell_t *c    = sim_cell(sim_key(addr), 1);
-    uint64_t    mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
+    uint64_t          key  = sim_key(addr);
+    const sim_hook_t *h    = sim_hook_find(key);
+    sim_cell_t       *c;
+    uint64_t          mask = (width >= 8) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << (width * 8)) - 1);
 
     g_writes++;
     charge_time();
@@ -156,14 +343,24 @@ void diag_sim_write(uint64_t addr, uint32_t width, uint64_t val)
     {
         g_run_writes++; /* 只有绕过库内写门禁才会累加到这里，sample 以此断言 */
     }
+    if ((h != NULL) && (h->wr != NULL))
+    {
+        h->wr(addr, width, val & mask, h->ctx);
+        return;
+    }
+    c = sim_cell(key, 1);
     if (c != NULL)
     {
         /* 只更新"本次访问宽度 ∩ 该寄存器可写位"覆盖到的位，其余位保持原值。
            注意不能写成 (val & ~mask)：那会把不可写位清零，与硬件语义相反。 */
-        if (sim_alt_active(c, sim_key(addr)))
+        if (sim_alt_active(c, key))
         {
             uint64_t wmask = c->alt_writable & mask;
             c->alt_val = (c->alt_val & ~wmask) | (val & wmask);
+        }
+        else if (sim_in_ram(key) && (c->writable == 0))
+        {
+            c->val = (c->val & ~mask) | (val & mask); /* RAM 区间：整字节可写 */
         }
         else
         {
@@ -254,8 +451,12 @@ void diag_sim_seed(void)
     uint64_t                ch, base;
 
     memset(g_cells, 0, sizeof(g_cells));
+    memset(g_hooks, 0, sizeof(g_hooks));
+    memset(g_rams, 0, sizeof(g_rams));
+    g_faults                                        = 0;
     g_reads = g_writes = g_run_writes = g_run_reads = 0;
     g_in_crit                                         = 0;
+    sim_models_reset();
 
     grp = diag_reg_groups(&n);
 
@@ -346,6 +547,35 @@ uint64_t diag_sim_val(uint64_t addr)
 {
     const sim_cell_t *c = sim_cell(sim_key(addr), 0);
     return (c != NULL) ? c->val : 0;
+}
+
+/* ---- 按板级配置挂载行为模型 ---- */
+
+void sim_models_reset(void)
+{
+    sim_uart_reset();
+    sim_pwm_reset();
+    sim_i2c_reset();
+    sim_gpio_reset();
+    sim_gmac_reset();
+    sim_hpet_reset();
+    sim_memc_reset();
+    sim_media_models_reset();
+}
+
+void diag_sim_wire_board(const diag_board_conf_t *board)
+{
+    if (board == NULL)
+    {
+        return;
+    }
+    sim_uart_attach(board);
+    sim_pwm_attach(board);
+    sim_i2c_attach(board);
+    sim_gpio_attach(board);
+    sim_gmac_attach(board);
+    sim_hpet_attach(board);
+    sim_memc_attach(board);
 }
 
 /* ---- 时基 / 临界区 / 日志 ---- */

@@ -29,6 +29,8 @@
  *               src/diag_groups.h                                 —— 组描述符宏与各 extern 声明；
  *               src/diag_reg_groups.c                             —— 组注册表（枚举顺序即建片与基线采集顺序）；
  *               src/diag_reg_diag.c                               —— 寄存器级诊断引擎与错误码归一；
+ *               src/feat/diag_feat_*.c                            —— 功能级诊断（回环/读写/定时比对），按名字取寄存器；
+ *               src/feat/diag_feat_common.c                       —— 功能项注册表，本文件按它追加功能时间片；
  *               src/diag_sched.c（本文件）                        —— 唯一的状态所有权与时间片调度，不认识任何寄存器地址。
  **************************************************************************************************/
 
@@ -43,6 +45,7 @@
 #include "peripheral_reg.h"
 #include "ram_diag.h"
 #include "diag_kernel.h"
+#include "feat/diag_feat.h"
 
 #define DIAG_VERSION_STR "diaglib-1500k 1.0.0 (LS2K1500)"
 
@@ -337,7 +340,7 @@ static int build_slices(void)
 {
     const item_desc_t *d;
     slice_t           *s;
-    uint32_t           i, regcnt, est, nch;
+    uint32_t           i, regcnt, est, nch, f_cnt;
     uint64_t           ch;
 
     g_diag.slice_cnt = 0;
@@ -443,6 +446,58 @@ static int build_slices(void)
             g_diag.view[ g_diag.slice_cnt ].group     = s->grp_bit;
             g_diag.view[ g_diag.slice_cnt ].kind      = s->kind;
             g_diag.view[ g_diag.slice_cnt ].boot_only = d->boot_only;
+            g_diag.view[ g_diag.slice_cnt ].in_run    = s->in_run;
+            g_diag.view[ g_diag.slice_cnt ].in_boot   = s->in_boot;
+            g_diag.view[ g_diag.slice_cnt ].est_us    = s->est_us;
+
+            g_diag.slice_cnt++;
+        }
+    }
+
+    /* ---- 功能级诊断（src/feat/）----
+       排在所有寄存器级时间片之后：先证明控制器本身读写正常，再跑一圈真实数据。
+       三项门槛缺一不可：
+         1) 能力协商里该功能为 present（板级前提没填够 = 缺失，不建片也不报错）；
+         2) 所属分组在 cfg.group_mask 内（受总体配置裁剪）；
+         3) ready() 通过（芯片层寄存器名可解析、介质钩子可用等运行期才知道的条件）。
+       run_ok=0 的项会真写外设/介质，BOOT 跑完就恢复，绝不进运行序列。 */
+    {
+        const diag_feat_t *feats = diag_feat_list(&f_cnt);
+        const diag_feat_t *f;
+
+        for (i = 0; i < f_cnt; i++)
+        {
+            f = &feats[ i ];
+            if (!diag_board_feat(f->feat_bit) || ((g_diag.cfg.group_mask & f->grp_bit) == 0) ||
+                (f->ready == NULL) || (f->exec == NULL) || (f->ready() == 0))
+            {
+                continue;
+            }
+            if (g_diag.slice_cnt >= MAX_SLICES)
+            {
+                return ERR_DIAG_PARAM;
+            }
+            s = &g_diag.slices[ g_diag.slice_cnt ];
+            (void)memset(s, 0, sizeof(*s));
+            make_name(s->name, f->name, 0, 0);
+            s->grp_bit = f->grp_bit;
+            s->kind    = f->kind;
+            s->fn      = f->exec;
+            s->arg     = 0;
+            s->est_us  = (f->est_us != 0) ? f->est_us : 1u;
+            s->in_boot = 1;
+            s->in_run  = f->run_ok;
+
+            if (s->in_run)
+            {
+                g_diag.run_order[ g_diag.run_total ] = (uint16_t)g_diag.slice_cnt;
+                g_diag.run_total++;
+            }
+
+            g_diag.view[ g_diag.slice_cnt ].name      = s->name;
+            g_diag.view[ g_diag.slice_cnt ].group     = s->grp_bit;
+            g_diag.view[ g_diag.slice_cnt ].kind      = s->kind;
+            g_diag.view[ g_diag.slice_cnt ].boot_only = (s->in_run == 0) ? 1 : 0;
             g_diag.view[ g_diag.slice_cnt ].in_run    = s->in_run;
             g_diag.view[ g_diag.slice_cnt ].in_boot   = s->in_boot;
             g_diag.view[ g_diag.slice_cnt ].est_us    = s->est_us;
@@ -572,7 +627,7 @@ int diag_init(const diag_port_t *port, const diag_config_t *cfg)
 int diag_boot_diag(void)
 {
     uint64_t span, t0, t1;
-    uint32_t i;
+    uint32_t i, f_cnt;
     int      first_err = 0;
     int      r;
 
@@ -585,6 +640,20 @@ int diag_boot_diag(void)
     g_diag.ram.mdb.mode = ST_INIT_MODE; /* 上电：整区扫一遍 */
     g_diag.rom.mdb.mode = ST_INIT_MODE; /* 上电：建 CRC 基线 */
     g_diag.ready      = 1;
+
+    /* 带跨次比较状态的功能项先复位滚动基准：否则重复 init / 二次上电会拿上一轮的
+       采样做差，报出与硬件无关的偏差（主机自检里连续跑多块板正是这种情况）。 */
+    {
+        const diag_feat_t *feats = diag_feat_list(&f_cnt);
+
+        for (i = 0; i < f_cnt; i++)
+        {
+            if (feats[ i ].reset != NULL)
+            {
+                feats[ i ].reset();
+            }
+        }
+    }
 
     for (i = 0; i < g_diag.slice_cnt; i++)
     {

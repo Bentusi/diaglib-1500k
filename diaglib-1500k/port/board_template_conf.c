@@ -32,5 +32,6 @@ const diag_board_conf_t g_diag_board_template = {
     .gpio_pairs    = NULL, /* 有 GPIO 直连对（含 FPGA 配合约定）时填写 */
     .gpio_cnt      = 0,
     .hpet_cmp      = NULL, /* 需要 HPET vs CSYSRTC 精度比对时填写 */
-    .sdio_media    = DIAG_SDIO_NONE,
+    .sdio_media    = NULL, /* 板上有可插拔 SD 卡/EMMC 且介质驱动钩子就绪时填写 */
+    .emmc_media    = NULL,
 };

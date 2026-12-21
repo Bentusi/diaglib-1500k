@@ -10,7 +10,8 @@
 CC      ?= gcc
 BUILD   ?= build-host
 CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM -Iinclude -Iinclude/diaglib -Isrc
-SRCS    := $(wildcard src/*.c) $(wildcard src/periph/*.c) port/host/diag_sim.c \
+SRCS    := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c) \
+           port/host/diag_sim.c $(wildcard port/host/sim/*.c) \
            port/board_template_conf.c main/main.c
 TARGET  := $(BUILD)/diag_demo
 
@@ -18,7 +19,8 @@ TARGET  := $(BUILD)/diag_demo
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS) $(wildcard include/diaglib/*.h) src/diag_groups.h
+$(TARGET): $(SRCS) $(wildcard include/diaglib/*.h) src/diag_groups.h src/feat/diag_feat.h \
+           port/host/diag_sim.h port/host/sim/sim_dev.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(SRCS)
 

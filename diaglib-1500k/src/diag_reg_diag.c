@@ -74,7 +74,8 @@ int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_p
     {
         reg = &reg_set[ i ];
 
-        if (!reg->need_diag)
+        /* 未与手册核对的表项一律不碰：既不比初值也不写模板，避免拿猜的偏移去戳硬件 */
+        if ((reg->need_diag == 0) || IS_UNCONFIRMED(reg))
         {
             continue;
         }
@@ -168,7 +169,7 @@ int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_c
     for (uint32_t i = 0; i < reg_cnt; i++)
     {
         reg = &reg_set[ i ];
-        if (!NEED_CYCLE_READ_DIAG(reg))
+        if (!NEED_CYCLE_READ_DIAG(reg) || IS_UNCONFIRMED(reg))
         {
             continue; /* 非周期比对项不存基线，避免把未初始化值写进表里 */
         }

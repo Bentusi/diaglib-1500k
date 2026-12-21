@@ -116,6 +116,14 @@ typedef enum
     ERR_DIAG_BUDGET,       /* 单个时间片标称耗时超过窗口时间窗，需要拆分或降配 */
     ERR_DIAG_WS_OVERLAP,   /* RAM 工作区配置越界 */
     ERR_DIAG_RANGE,        /* 通道号超出该外设支持范围 */
+
+    /* ---- 功能级诊断新增（对应板级配置的九项扩展能力）----
+       其余功能项复用既有码：ERR_PWM_FUNC / ERR_I2C_FUNC / ERR_GPIO_FUNC /
+       ERR_SPI_NOR_FUNC / ERR_SDIO_FUNC / ERR_EMMC_FUNC / ERR_HPET_FUNC */
+    ERR_UART_LOOPBACK,     /* UART 内部环回：发出与收回的字节不一致 */
+    ERR_UART_TRAFFIC,      /* UART 运行期流量监控：持续出现帧错误/奇偶错/溢出 */
+    ERR_GMAC_LOOPBACK,     /* GMAC 内部回环：收发报文不一致 */
+    ERR_DDR_ECC,           /* DDR ECC：错误计数增长或出现不可纠错错误 */
     ERR_END,
 } errno_diag;
 

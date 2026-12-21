@@ -116,4 +116,22 @@ uint64_t diag_sim_pci_addr(uint32_t dev, uint32_t func);
 #define writew(v, x) DIAG_WRITE(2, x, v)
 #define writeb(v, x) DIAG_WRITE(1, x, v)
 
+/*
+ * 诊断独占缓冲区（DMA 描述符环、报文缓冲）的访问：不走外设写门禁。
+ * 地址由板级配置给出（diag_gmac_comm_conf_t 的 desc_base/buf_base），必须是物理/不可缓存地址；
+ * 库在这里只做"读写自己声明过的区间"，不构成对业务内存的访问。
+ * 写这些地址的诊断项一律只在上电阶段执行，因此仍受"RUN 阶段不写"的整体约束。
+ */
+#ifndef DIAG_HOST_SIM
+
+#define diag_mem_read32(x)     (*(volatile uint32_t *)(uintptr_t)(x))
+#define diag_mem_write32(v, x) (*(volatile uint32_t *)(uintptr_t)(x) = (uint32_t)(v))
+
+#else
+
+#define diag_mem_read32(x)     diag_sim_read((uint64_t)(x), 4)
+#define diag_mem_write32(v, x) diag_sim_write((uint64_t)(x), 4, (uint64_t)(v))
+
+#endif /* DIAG_HOST_SIM */
+
 #endif /* __DIAG_IO_H__ */

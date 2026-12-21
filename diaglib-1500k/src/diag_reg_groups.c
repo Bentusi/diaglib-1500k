@@ -34,6 +34,7 @@ static const diag_reg_group_t *const g_reg_groups[] = {
     &diag_grp_i2c,
     &diag_grp_pwm,
     &diag_grp_gmac,
+    &diag_grp_ddr_ecc, /* 表项全为 UNCONFIRMED：只登记名字与偏移，核对手册前不会被任何引擎访问 */
 };
 
 #define REG_GROUP_COUNT (sizeof(g_reg_groups) / sizeof(g_reg_groups[ 0 ]))
@@ -103,4 +104,82 @@ const diag_reg_group_t *diag_reg_group_find(const char *group_name)
         }
     }
     return NULL;
+}
+
+const reg_t *diag_reg_lookup(const char *group_name, const char *reg_name)
+{
+    const diag_reg_group_t *grp = diag_reg_group_find(group_name);
+    uint32_t                i;
+
+    if ((grp == NULL) || (reg_name == NULL))
+    {
+        return NULL;
+    }
+    for (i = 0; i < grp->reg_cnt; i++)
+    {
+        if (compare_name(grp->regs[ i ].name, reg_name) == 0)
+        {
+            /* 未与手册核对的表项按"没有这条寄存器"处理：功能诊断会因此禁用 */
+            return IS_UNCONFIRMED(&grp->regs[ i ]) ? NULL : &grp->regs[ i ];
+        }
+    }
+    return NULL;
+}
+
+int diag_reg_confirm(const char *group_name, const char *reg_name)
+{
+    const diag_reg_group_t *grp = diag_reg_group_find(group_name);
+    reg_t                  *reg;
+    uint32_t                i;
+
+    if ((grp == NULL) || (reg_name == NULL))
+    {
+        return -1;
+    }
+    for (i = 0; i < grp->reg_cnt; i++)
+    {
+        reg = &grp->regs[ i ];
+        if (compare_name(reg->name, reg_name) == 0)
+        {
+            reg->need_diag &= (uint32_t)~UNCONFIRMED;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+uint64_t diag_reg_addr(const char *group_name, uint64_t channel, const char *reg_name, uint32_t *width,
+                       uint64_t *mask)
+{
+    const diag_reg_group_t *grp = diag_reg_group_find(group_name);
+    const reg_t            *reg;
+    uint64_t                base;
+
+    if (grp == NULL)
+    {
+        return 0; /* 芯片层没有这个外设组 */
+    }
+    if (width != NULL)
+    {
+        *width = 0;
+    }
+    if (mask != NULL)
+    {
+        *mask = 0;
+    }
+    reg  = diag_reg_lookup(group_name, reg_name);
+    base = diag_reg_group_base(grp, channel);
+    if ((reg == NULL) || (base == 0))
+    {
+        return 0;
+    }
+    if (width != NULL)
+    {
+        *width = reg->bitwidth / 8u;
+    }
+    if (mask != NULL)
+    {
+        *mask = reg->mask;
+    }
+    return base + reg->addr;
 }

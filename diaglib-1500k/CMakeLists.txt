@@ -20,7 +20,8 @@ set(DIAG_INC ${CMAKE_CURRENT_SOURCE_DIR}/include/diaglib)
 
 file(GLOB DIAG_SRCS CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
-     "${CMAKE_CURRENT_SOURCE_DIR}/src/periph/*.c")
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/periph/*.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/feat/*.c")
 set(DIAG_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 if(DIAG_HOST_SIM)
@@ -29,9 +30,11 @@ if(DIAG_HOST_SIM)
         message(FATAL_ERROR "DIAG_HOST_SIM 需要主机 gcc")
     endif()
 
+    file(GLOB DIAG_SIM_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/host/sim/*.c")
     add_executable(diag_demo
         ${DIAG_SRCS}
         ${CMAKE_CURRENT_SOURCE_DIR}/port/host/diag_sim.c
+        ${DIAG_SIM_SRCS}
         ${CMAKE_CURRENT_SOURCE_DIR}/port/board_template_conf.c
         ${CMAKE_CURRENT_SOURCE_DIR}/main/main.c)
     # -Wall -Wextra 与主控工程一致；-Wno-unused-parameter 关掉端口包装的大量占位形参

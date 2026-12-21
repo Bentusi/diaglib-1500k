@@ -20,9 +20,12 @@
  *               2) 单次 diag_run_step() 不超过配置窗口，超窗计数恒为 0；
  *               3) RAM 分片"备份-改写-恢复"后工作区内容不变；
  *               4) 故障注入能被运行阶段检出（常量区被篡改 -> ERR_CONST_RAM）；
- *               5) 板级配置只做裁剪与能力协商：缺件 = 禁用，不算诊断错误。
+ *               5) 板级配置只做裁剪与能力协商：缺件 = 禁用，不算诊断错误；
+ *               6) 每一项功能级诊断（G 段）都要同时被证明两件事：
+ *                  通路完好时判"通过"、把这条通路人为弄坏时判"失败"并给出对应错误码。
+ *                  只有前者说明不了诊断不是恒真的，只有后者说明不了它不误报。
  *
- * build:      make -f Makefile.host demo   /  ./build-host/diag_demo
+ * build:      make -f Makefile.host test  /  ./build-host/diag_demo
  *             或 cmake -S . -B build-host -DDIAG_HOST_SIM=ON && cmake --build build-host
  **************************************************************************************************/
 
@@ -37,6 +40,7 @@
 #include "diaglib/peripheral_reg.h"
 #include "diaglib/errno_diag.h"
 #include "../port/host/diag_sim.h"
+#include "../src/feat/diag_feat.h" /* 功能级诊断的自观测接口（计数、探测数） */
 
 /* ---- 诊断工作区：模拟环境用静态数组代替链接脚本里的独占段 ---- */
 
@@ -140,29 +144,11 @@ static void print_item_stats(void)
     }
 }
 
-/* ---- E/F 段用：板级 SPI NOR 钩子占位（只验证协商，不真正读写）---- */
-
-static int stub_nor_erase(uint32_t addr)
-{
-    (void)addr;
-    return 0;
-}
-
-static int stub_nor_write(uint32_t addr, const uint8_t *buf, uint32_t len)
-{
-    (void)addr;
-    (void)buf;
-    (void)len;
-    return 0;
-}
-
-static int stub_nor_read(uint32_t addr, uint8_t *buf, uint32_t len)
-{
-    (void)addr;
-    (void)buf;
-    (void)len;
-    return 0;
-}
+/* ---- 满配板用：主机模拟里的诊断独占内存 ----
+   真实目标机必须换成"业务不用的物理非缓存段"（见 diag_feat_gmac.c 的硬件前提 1/5）。
+   0x24000000 落在 PCIe 设备号 4 的窗口里，主机模型未给该设备建任何寄存器表，可安全占用。 */
+#define SIM_GMAC_DESC_BASE (TO_UNCAC(0x24000000ULL))
+#define SIM_GMAC_BUF_BASE  (TO_UNCAC(0x24001000ULL))
 
 /*
  * MCI3R AMC01 主控板（MCC201，LS2K1500）的板级配置参考表。
@@ -204,11 +190,16 @@ static const diag_ecc_conf_t s_mcc201_ecc = {
     .cnt_base = 0, /* 0 = 用 LS2K1500 芯片层默认寄存器基址 */
 };
 
-/* GMAC 通信：无 PHY，验收口径=内部回环 */
+/* GMAC 通信：无 PHY，验收口径=内部回环。
+   描述符环与报文缓冲取自业务预留的非缓存内存池（[待确认] 具体段），必须与收发队列不重叠 */
 static const diag_gmac_comm_conf_t s_mcc201_gmac_comm = {
-    .mode     = DIAG_GMAC_INTERNAL_LB,
-    .ch       = 0,
-    .phy_addr = DIAG_BOARD_NO_CH,
+    .mode      = DIAG_GMAC_INTERNAL_LB,
+    .ch        = 0,
+    .phy_addr  = DIAG_BOARD_NO_CH,
+    .desc_base = SIM_GMAC_DESC_BASE,
+    .desc_cnt  = DIAG_GMAC_DEF_DESC_CNT,
+    .buf_base  = SIM_GMAC_BUF_BASE,
+    .buf_len   = DIAG_GMAC_DEF_BUF_LEN,
 };
 
 /* UART 通信：调试口 BOOT 内部环回；面板口只读监控业务流量 */
@@ -217,8 +208,10 @@ static const diag_uart_comm_conf_t s_mcc201_uart_comms[] = {
     { 3, DIAG_UART_TRAFFIC_WATCH },
 };
 
-/* HPET 精度比对：HPET 主计数器 vs CSYSRTC，只读，无需 HPET 驱动 */
+/* HPET 精度比对：HPET 主计数器 vs 移植层时基，只读，无需 HPET 驱动。
+   cnt_hz 按南桥典型 100MHz 填，随板级时钟树确认；tol_ppm 取晶振+时钟树容差的工程值 */
 static const diag_hpet_cmp_conf_t s_mcc201_hpet_cmp = {
+    .cnt_hz    = DIAG_HPET_CNT_DEF_HZ,
     .tol_ppm   = 50u,
     .window_us = 1000u,
 };
@@ -251,10 +244,11 @@ static const diag_board_conf_t s_board_mcc201 = {
     .gpio_pairs    = NULL, /* GPIO0~3↔FPGA 为单向引导/控制，不构成翻转-采样闭环 [待约定] */
     .gpio_cnt      = 0,
     .hpet_cmp      = &s_mcc201_hpet_cmp,
-    .sdio_media    = DIAG_SDIO_NONE, /* 装配介质待确认 */
+    .sdio_media    = NULL, /* SDIO1 装配介质 [待确认]；确认接了卡且划出专用区后填 diag_media_conf_t */
+    .emmc_media    = NULL, /* 板载 eMMC 未确认已初始化 + GP 分区 [待确认] */
 };
 
-/* 满配板：九项扩展诊断前提全部具备，用于校验能力位推导 */
+/* 满配板：九项扩展诊断前提全部具备，用于校验能力位推导，并在 G 段真跑一遍数据通路回环 */
 static const diag_board_conf_t *full_board(void)
 {
     static const diag_periph_conf_t periphs[] = {
@@ -262,23 +256,129 @@ static const diag_board_conf_t *full_board(void)
         { "spi",  0x00000001u, 1u }, /* 只有 SPI0 */
         { "gmac", 0x00000003u, 0u }, /* 业务占用：BOOT 禁写（表内无 CYCLE_READ，RUN 也不排） */
         { "dma",  0x00000001u, 0u }, /* BOOT 禁写，但 version 有 CYCLE_READ：RUN 保留只读比对 */
-        { "pwm",  0x00000000u, 0u }, /* 无环回走线：整组禁用 */
+        /* 环回用到的 PWM0/1 必须允许 BOOT 写：功能项要改 ctrl/full/low/cap_ctrl。
+           板级若把该组设成 boot_write=0，环回与裁剪就自相矛盾，这里按具备前提的板子填 */
+        { "pwm",  0x00000003u, 1u },
     };
-    static const diag_pwm_loop_conf_t    pwm_loop = { 0u, 1u, 1000000u, 200u };
-    static const diag_spiflash_conf_t    spi_nor
-        = { 0u, 0u, 0x00F00000u, 4096u, stub_nor_erase, stub_nor_write, stub_nor_read, NULL };
-    static const diag_ecc_conf_t         ecc = { 1u, 0u };
-    static const diag_gmac_comm_conf_t   gmac_comm = { DIAG_GMAC_INTERNAL_LB, 0u, DIAG_BOARD_NO_CH };
-    static const diag_uart_comm_conf_t   uart_comms[] = { { 0u, DIAG_UART_INTERNAL_LB } };
-    static const diag_i2c_slave_t        i2c_slaves[] = { { 0u, 0x50u, 0x00u, 0xA5u, 0xFFu } };
-    static const diag_gpio_pair_t        gpio_pairs[] = { { DIAG_GPIO_DEV_NODE, 0u, DIAG_GPIO_DEV_NODE, 1u } };
-    static const diag_hpet_cmp_conf_t    hpet_cmp = { 50u, 1000u };
-    static const diag_board_conf_t       board    = {
+    /* 容差取 20000ppm：主机模型的时基按访问量计费（3us/次），1ms 门控本身就带 ~3000ppm
+       量化误差（见 diag_feat_pwm.c 硬件前提 7）。上板后应按实测抖动收严。 */
+    static const diag_pwm_loop_conf_t pwm_loop = { .master_ch  = 0u,
+                                                   .slave_ch   = 1u,
+                                                   .freq_hz    = 1000000u,
+                                                   .tol_ppm    = 20000u,
+                                                   .src_clk_hz = 100000000u,
+                                                   .gate_us    = 1000u };
+    /* 诊断扇区取模拟 NOR（64KB）末尾两个 4KB 扇区，真实板卡须避开参数区与固件区 */
+    static const diag_spiflash_conf_t spi_nor = { .bus_ch    = 0u,
+                                                  .cs        = 0u,
+                                                  .diag_base = 0x0000E000u,
+                                                  .diag_len  = 8192u,
+                                                  .blk_len   = DIAG_SPI_NOR_DEF_BLK,
+                                                  .erase     = sim_nor_erase,
+                                                  .write     = sim_nor_write,
+                                                  .read      = sim_nor_read,
+                                                  .delay_ms  = sim_nor_delay_ms };
+    static const diag_ecc_conf_t      ecc
+        = { .present = 1u, .cnt_base = DIAG_SIM_DDR_ECC_BASE, .ce_warn = 0u };
+    static const diag_gmac_comm_conf_t gmac_comm = { .mode      = DIAG_GMAC_INTERNAL_LB,
+                                                     .ch        = 0u,
+                                                     .phy_addr  = DIAG_BOARD_NO_CH,
+                                                     .desc_base = SIM_GMAC_DESC_BASE,
+                                                     .desc_cnt  = DIAG_GMAC_DEF_DESC_CNT,
+                                                     .buf_base  = SIM_GMAC_BUF_BASE,
+                                                     .buf_len   = DIAG_GMAC_DEF_BUF_LEN };
+    static const diag_uart_comm_conf_t uart_comms[] = { { 0u, DIAG_UART_INTERNAL_LB },
+                                                        { 1u, DIAG_UART_TRAFFIC_WATCH } };
+    static const diag_i2c_slave_t      i2c_slaves[] = { { 0u, 0x50u, 0x00u, 0xA5u, 0xFFu } };
+    static const diag_gpio_pair_t      gpio_pairs[]
+        = { { DIAG_GPIO_DEV_NODE, 0u, DIAG_GPIO_DEV_NODE, 1u } };
+    /* HPET 容差同理：主机里两次采样之间只隔若干次访问（每次 3us），
+       1ms 窗口内的量化抖动远大于板上真实晶振偏差，上板后可收到 50ppm 量级 */
+    static const diag_hpet_cmp_conf_t hpet_cmp = { .cnt_hz = DIAG_HPET_CNT_DEF_HZ, .tol_ppm = 20000u, .window_us = 1000u };
+    static const diag_media_conf_t    sdio_media = { .ch         = 0u,
+                                                     .diag_base  = 0x00001000u,
+                                                     .diag_len   = 1024u,
+                                                     .blk_len    = DIAG_MEDIA_DEF_BLK,
+                                                     .write      = sim_media_write,
+                                                     .read       = sim_media_read,
+                                                     .delay_ms   = sim_media_delay_ms };
+    static const diag_media_conf_t    emmc_media = { .ch         = 0u,
+                                                     .diag_base  = 0x00002000u,
+                                                     .diag_len   = 1024u,
+                                                     .blk_len    = DIAG_MEDIA_DEF_BLK,
+                                                     .write      = sim_media_write,
+                                                     .read       = sim_media_read,
+                                                     .delay_ms   = sim_media_delay_ms };
+    static const diag_board_conf_t    board      = {
         sizeof(diag_board_conf_t), DIAG_BOARD_CONF_VERSION, periphs, 5, &pwm_loop, &spi_nor, &ecc,
-        &gmac_comm, uart_comms, 1, i2c_slaves, 1, gpio_pairs, 1, &hpet_cmp, DIAG_SDIO_CARD
+        &gmac_comm, uart_comms, 2, i2c_slaves, 1, gpio_pairs, 1, &hpet_cmp, &sdio_media, &emmc_media
     };
 
     return &board;
+}
+
+/* ---- G 段用：一台"接好行为模型"的满配板，跑上电全诊断 ----
+   每次重新 seed 硬件（含模型内部状态复位），按板级配置挂模型，可选注入一处故障，
+   然后跑完整上电阶段。返回 diag_boot_diag 的首错（0 = 全通过）。
+   feat_slices 回传本次建出的功能级时间片数，用于断言"这些项确实排进去跑了"。 */
+static int boot_modelled_board(const diag_port_t *port, const diag_board_conf_t *board, uint32_t fault,
+                               uint32_t *feat_slices)
+{
+    diag_config_t          c;
+    const diag_item_info_t *tbl;
+    uint32_t               n = 0, i, cnt = 0;
+    int                    err;
+
+    diag_sim_seed();
+    diag_sim_wire_board(board);
+    diag_sim_fault_all(0);
+    if (fault != 0u)
+    {
+        diag_sim_fault(fault, 1);
+    }
+
+    memset(&c, 0, sizeof(c));
+    c.window_us           = 2000u; /* 功能项单片最长 3ms（NOR 擦写），窗口给宽一点避免假性超时 */
+    c.ram_bytes_per_slice = 512u;
+    c.rom_bytes_per_slice = 4096u;
+    c.group_mask          = DIAG_GRP_ALL;
+    c.board               = board;
+
+    err = diag_init(port, &c);
+    if (err != 0)
+    {
+        return err;
+    }
+    tbl = diag_item_table(&n);
+    for (i = 0; i < n; i++)
+    {
+        if (strncmp(tbl[ i ].name, "feat_", 5) == 0)
+        {
+            cnt++;
+        }
+    }
+    if (feat_slices != NULL)
+    {
+        *feat_slices = cnt;
+    }
+    return diag_boot_diag();
+}
+
+/* 上电之后按时间片推进运行序列，直到某一片报错或跑满 max_windows 个窗口 */
+static int run_until_error(uint32_t max_windows)
+{
+    uint32_t i;
+    int      err;
+
+    for (i = 0; i < max_windows; i++)
+    {
+        err = diag_run_step();
+        if (err != 0)
+        {
+            return err;
+        }
+    }
+    return 0;
 }
 
 int main(void)
@@ -299,7 +399,7 @@ int main(void)
     port.crit_enter = diag_port_crit_enter;
     port.crit_exit  = diag_port_crit_exit;
     port.log        = diag_port_log;
-    port.delay_us   = NULL;
+    port.delay_us   = diag_port_delay_us; /* 功能级诊断的前提：移植层必须提供忙等延时 */
     port.ram_base   = (uint64_t)(uintptr_t)g_ram_ws;
     port.ram_len    = RAM_WS_BYTES;
     port.rom_base   = (uint64_t)(uintptr_t)g_rom_ws;
@@ -424,12 +524,17 @@ int main(void)
     printf("\n== E. 板级配置协商 ==\n");
     {
         const diag_board_conf_t *board = full_board();
-        uint32_t                 n_before = 0, n_after = 0, i2, present = 0, absent = 0;
+        uint32_t                 n_before = 0, n_after = 0, i2, present = 0, absent = 0, feat_cnt = 0;
         const diag_item_info_t  *tbl;
         diag_board_conf_t        bad;
-        int                      dma_idx = -1, gmac0_idx = -1, uart2_idx = -1, pwm0_idx = -1;
+        int                      dma_idx = -1, gmac0_idx = -1, uart2_idx = -1, pwm2_idx = -1, pwm0_idx = -1;
+        int                      feat_pwm_idx = -1;
 
         diag_item_table(&n_before);
+
+        /* 挂上行为模型：功能项 ready() 会到芯片层表里解析寄存器名，模型认领过的
+           UNCONFIRMED 表项（PWM 输入计数、ECC 计数）此刻才算具备前提 */
+        diag_sim_wire_board(board);
 
         memset(&cfg, 0, sizeof(cfg));
         cfg.window_us           = 600u;
@@ -440,9 +545,18 @@ int main(void)
         err                     = diag_init(&port, &cfg);
         CHECK(err == 0, "带板级配置 diag_init 成功");
 
-        /* uart 11->2（-9）、spi 4->1（-3）、pwm 6->0（-6）：共裁掉 18 片 */
+        /* 寄存器级裁剪：uart 11->2（-9）、spi 4->1（-3）、pwm 6->2（-4）= -16 片；
+           功能级时间片是净增项，单独数出来一起核对，避免两个效应混在一个数里 */
         tbl = diag_item_table(&n_after);
-        CHECK(n_before - n_after == 18, "通道裁剪生效：时间片 %u -> %u（应减 18）", n_before, n_after);
+        for (i2 = 0; i2 < n_after; i2++)
+        {
+            if (strncmp(tbl[ i2 ].name, "feat_", 5) == 0)
+            {
+                feat_cnt++;
+            }
+        }
+        CHECK((n_before + feat_cnt) - n_after == 16, "通道裁剪 16 片 + 功能片 %u 片：时间片 %u -> %u", feat_cnt,
+              n_before, n_after);
         for (i2 = 0; i2 < n_after; i2++)
         {
             if (strcmp(tbl[ i2 ].name, "dma") == 0)
@@ -457,13 +571,27 @@ int main(void)
             {
                 uart2_idx = (int)i2;
             }
-            if (strncmp(tbl[ i2 ].name, "pwm", 3) == 0)
+            if (strcmp(tbl[ i2 ].name, "pwm2") == 0)
+            {
+                pwm2_idx = (int)i2;
+            }
+            if (strcmp(tbl[ i2 ].name, "pwm0") == 0)
             {
                 pwm0_idx = (int)i2;
             }
+            if (strcmp(tbl[ i2 ].name, "feat_pwm_loop") == 0)
+            {
+                feat_pwm_idx = (int)i2;
+            }
         }
         CHECK(uart2_idx < 0, "uart2 不在通道掩码内，已剔除");
-        CHECK(pwm0_idx < 0, "pwm 组整组禁用，无时间片");
+        CHECK(pwm2_idx < 0, "pwm2 不在通道掩码内，已剔除");
+        CHECK((pwm0_idx >= 0) && (tbl[ pwm0_idx ].in_boot == 1), "pwm0 在掩码内且 BOOT 允许写型自检");
+        /* 功能级时间片：BOOT-only（in_run=0）且只在上电阶段执行，绝不进运行序列 */
+        CHECK((feat_pwm_idx >= 0) && (tbl[ feat_pwm_idx ].in_run == 0) && (tbl[ feat_pwm_idx ].boot_only == 1),
+              "feat_pwm_loop 建片且仅上电执行（in_run=%d boot_only=%d）",
+              (feat_pwm_idx >= 0) ? (int)tbl[ feat_pwm_idx ].in_run : -1,
+              (feat_pwm_idx >= 0) ? (int)tbl[ feat_pwm_idx ].boot_only : -1);
         CHECK((dma_idx >= 0) && (tbl[ dma_idx ].in_boot == 0) && (tbl[ dma_idx ].in_run == 1),
               "dma 业务占用：BOOT 排除(in_boot=%u)，RUN 因 CYCLE_READ 保留(in_run=%u)",
               (dma_idx >= 0) ? tbl[ dma_idx ].in_boot : 0xFF, (dma_idx >= 0) ? tbl[ dma_idx ].in_run : 0xFF);
@@ -472,17 +600,19 @@ int main(void)
         CHECK(diag_board_features(&present, &absent) == 0, "能力协商可读");
         CHECK((present == DIAG_FEAT_ALL) && (absent == 0), "满配板：present=0x%03x absent=0x%03x", present, absent);
 
-        /* 缺 PWM 环回与 SDIO 介质的板：对应能力位应为"缺失"而非报错 */
+        /* 缺 PWM 环回与 SD 卡介质的板：对应能力位应为"缺失"而非报错，
+           且不能连带把仍存在的板载 eMMC 也判成缺失（两类介质各自独立协商） */
         bad              = *board;
         bad.pwm_loop     = NULL;
-        bad.sdio_media   = DIAG_SDIO_NONE;
+        bad.sdio_media   = NULL;
         cfg.board        = &bad;
         err              = diag_init(&port, &cfg);
         CHECK(err == 0, "缺件板 diag_init 成功（缺件不是错误）");
         (void)diag_board_features(&present, &absent);
         CHECK(((absent & (DIAG_FEAT_PWM_LOOPBACK | DIAG_FEAT_SDIO_RW)) == (DIAG_FEAT_PWM_LOOPBACK | DIAG_FEAT_SDIO_RW))
-                  && ((present & (DIAG_FEAT_PWM_LOOPBACK | DIAG_FEAT_SDIO_RW)) == 0),
-              "缺件能力位标记正确：present=0x%03x absent=0x%03x", present, absent);
+                  && ((present & (DIAG_FEAT_PWM_LOOPBACK | DIAG_FEAT_SDIO_RW)) == 0)
+                  && ((present & DIAG_FEAT_EMMC_RW) != 0),
+              "缺件能力位标记正确：present=0x%03x absent=0x%03x（emmc 仍在）", present, absent);
 
         /* 版本不符的结构必须拒绝，且不破坏已装载状态 */
         bad           = *board;
@@ -519,6 +649,76 @@ int main(void)
         CHECK(diag_board() == &s_board_mcc201, "diag_board() 回读当前绑定的板级配置");
     }
     printf("\n");
+
+    /* ---- G. 功能级回环：主机模型真的把数据走了一圈 ----
+       逐项证明两件事：
+         1) 通路完好时该项判"通过"（不是被跳过）；
+         2) 人为把这条通路弄坏时该项判"失败"，并给出对应错误码。
+       只有 1 只能说明代码能跑完，只有 2 说明不了它没有恒真。两者都要。 */
+    printf("== G. 功能级回环与故障注入（满配板 + 行为模型）==\n");
+    {
+        const diag_board_conf_t *board = full_board();
+        uint32_t                 feat_cnt = 0;
+        diag_run_stat_t          gst;
+        static const struct
+        {
+            uint32_t    fault;
+            int         expect;
+            int         in_run; /* 0=上电阶段检出，1=运行阶段检出 */
+            const char *what;
+        } cases[] = {
+            { SIM_FAULT_PWM_DRIFT, ERR_PWM_FUNC, 0, "PWM 时钟环回频偏 10%" },
+            { SIM_FAULT_UART_NORX, ERR_UART_LOOPBACK, 0, "UART 环回字节不返回" },
+            { SIM_FAULT_UART_FRAME, ERR_UART_LOOPBACK, 0, "UART 环回带回帧错" },
+            { SIM_FAULT_I2C_NAK, ERR_I2C_FUNC, 0, "I2C 从设备不应答" },
+            { SIM_FAULT_I2C_CORRUPT, ERR_I2C_FUNC, 0, "I2C 回读数据被改写" },
+            { SIM_FAULT_GPIO_STUCK, ERR_GPIO_FUNC, 0, "GPIO 输入恒为 0" },
+            { SIM_FAULT_GMAC_DROP, ERR_GMAC_LOOPBACK, 0, "GMAC 发送描述符不被回收" },
+            { SIM_FAULT_GMAC_CORRUPT, ERR_GMAC_LOOPBACK, 0, "GMAC 回环帧内容被改写" },
+            { SIM_FAULT_NOR_STUCK, ERR_SPI_NOR_FUNC, 0, "SPI NOR 擦除后残留 0 位" },
+            { SIM_FAULT_NOR_CORRUPT, ERR_SPI_NOR_FUNC, 0, "SPI NOR 回读数据被改写" },
+            { SIM_FAULT_MEDIA_CORRUPT, ERR_SDIO_FUNC, 0, "SDIO 介质回读位翻转" },
+            { SIM_FAULT_HPET_STOP, ERR_HPET_FUNC, 1, "HPET 主计数器停走" },
+            { SIM_FAULT_ECC_CE, ERR_DDR_ECC, 1, "DDR ECC 可纠错错误持续增长" },
+            { SIM_FAULT_ECC_UE, ERR_DDR_ECC, 0, "DDR ECC 出现不可纠错错误" },
+        };
+        uint32_t ci;
+
+        /* G0. 无故障：满配板上电全诊断必须干净通过 */
+        err = boot_modelled_board(&port, board, 0u, &feat_cnt);
+        diag_run_status(&gst);
+        CHECK(err == 0, "满配板 + 行为模型：上电全诊断通过（首错=%d %s）", err, diag_strerror(err));
+        CHECK(feat_cnt == 10, "十项功能级时间片全部建出并参与上电诊断（实际 %u 项）", feat_cnt);
+        CHECK(diag_feat_pwm_counts() > 0, "PWM 环回实测到边沿计数 %llu（门控窗内确有脉冲过来）",
+              (unsigned long long)diag_feat_pwm_counts());
+        CHECK(diag_feat_i2c_probed() == 1, "I2C 实际发起事务的从设备数 = %u", diag_feat_i2c_probed());
+        CHECK(diag_write_blocked_count() == 0, "功能级诊断没有被写门禁拦下（说明都在 BOOT 内完成）");
+        printf("  上电耗时 %llu us，硬件模型写次数 %llu\n", (unsigned long long)gst.boot_span_us,
+               (unsigned long long)diag_sim_writes());
+
+        /* 运行序列在无故障时也必须一轮轮跑得完，且不写外设 */
+        diag_sim_clear_run_counters();
+        err = run_until_error(40u);
+        diag_run_status(&gst);
+        CHECK(err == 0, "无故障满配板：运行期诊断连续 40 个窗口未误报（误报=%d）", err);
+        CHECK(diag_sim_run_writes() == 0, "运行阶段对外设写次数 = %llu（必须为 0）",
+              (unsigned long long)diag_sim_run_writes());
+
+        /* G1..n 逐项注入 */
+        for (ci = 0; ci < sizeof(cases) / sizeof(cases[ 0 ]); ci++)
+        {
+            int found;
+
+            found = boot_modelled_board(&port, board, cases[ ci ].fault, NULL);
+            if (cases[ ci ].in_run && (found == 0))
+            {
+                found = run_until_error(60u);
+            }
+            CHECK(found == cases[ ci ].expect, "%-24s -> %d (%s)", cases[ ci ].what, found, diag_strerror(found));
+            diag_sim_fault_all(0);
+        }
+        printf("\n");
+    }
 
     printf("\n结果：%s（失败项 %d）\n", (g_fail == 0) ? "全部通过" : "存在失败", g_fail);
     return (g_fail == 0) ? 0 : 1;

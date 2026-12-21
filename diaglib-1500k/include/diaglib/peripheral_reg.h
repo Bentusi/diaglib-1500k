@@ -27,11 +27,18 @@
    用于中断路由、时钟分频、PHY 校准等"写了就把业务打歪"的寄存器。 */
 #define KEEP_RO        (0x10)
 
+/* 偏移/位定义尚未与芯片手册核对（多为功能级诊断预留的表项）。
+   带该位的表项：寄存器级诊断不读不写；按名字取地址的 diag_reg_addr() 返回 0，
+   依赖它的功能诊断因此自动禁用——宁可少一项诊断，也不要拿猜的偏移去戳硬件。
+   手册核对无误后，去掉表里的 UNCONFIRMED 即生效（主机模拟可用 diag_reg_confirm() 代为认领）。 */
+#define UNCONFIRMED    (0x20)
+
 #define NEED_INIT_VALUE_DIAG(reg) (((reg)->need_diag) & INIT_VALUE)
 #define NEED_READ_WRITE_DIAG(reg) (((reg)->need_diag) & READ_WRITE)
 #define NEED_CYCLE_READ_DIAG(reg) (((reg)->need_diag) & CYCLE_READ)
 #define NEED_READ_ONLY_DIAG(reg)  (((reg)->need_diag) & READ_ONLY)
 #define IS_KEEP_RO(reg)           (((reg)->need_diag) & KEEP_RO)
+#define IS_UNCONFIRMED(reg)       (((reg)->need_diag) & UNCONFIRMED)
 
 /* peripheral_diag 的返回位 */
 #define ERR_TYPE_INIT_VALUE (0x01)
@@ -71,6 +78,26 @@ const diag_reg_group_t *const *diag_reg_groups(uint32_t *count);
 
 /* 按组名查寄存器组（找不到返回 NULL） */
 const diag_reg_group_t *diag_reg_group_find(const char *group_name);
+
+/*
+ * 按"组名 + 寄存器名"查表项（找不到返回 NULL）。
+ * 功能级诊断（src/feat/）只允许用名字取寄存器，不允许出现地址常量：
+ * 换芯片时表在 src/periph/ 里换，功能代码不动；表里没有该寄存器 = 该芯片不具备
+ * 这项能力，功能诊断自行禁用。
+ * 仍标着 UNCONFIRMED 的表项按"没有"处理（见 diag_reg_confirm）。
+ */
+const reg_t *diag_reg_lookup(const char *group_name, const char *reg_name);
+
+/* 手册核对无误后解除某表项的 UNCONFIRMED（主机模型也用它认领自己仿真的寄存器）。
+   返回 0 表示该表项确实存在并已解除，-1 表示表里没有这个名字。 */
+int diag_reg_confirm(const char *group_name, const char *reg_name);
+
+/*
+ * 取某通道某寄存器的绝对地址（找不到返回 0）。
+ * width 返回访问宽度（字节），mask 返回有效位，二者可为 NULL。
+ */
+uint64_t diag_reg_addr(const char *group_name, uint64_t channel, const char *reg_name, uint32_t *width,
+                       uint64_t *mask);
 
 /* 通道基址是否有效（非法通道号返回 0） */
 uint64_t diag_reg_group_base(const diag_reg_group_t *grp, uint64_t channel);
@@ -116,6 +143,9 @@ int diag_hpet_reg(uint64_t ch, diag_phase_t phase);
 int diag_i2c_reg(uint64_t ch, diag_phase_t phase);
 int diag_pwm_reg(uint64_t ch, diag_phase_t phase);
 int diag_gmac_reg(uint64_t ch, diag_phase_t phase);
+
+/* DDR ECC 计数段的芯片层默认基址；返回 0 = 芯片层未确认，需板级 ecc->cnt_base 覆盖 */
+uint64_t diag_ddr_ecc_base(void);
 
 /* 兼容旧调用名（内部按当前阶段转发），便于原工程逐步切换 */
 #define peripheral_reg_diag_all(phase) diag_reg_baseline_capture_all()

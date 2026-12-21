@@ -101,11 +101,25 @@ int diag_config_load(const diag_port_t *port, const diag_config_t *cfg, diag_con
     return 0;
 }
 
-/* ---- 板级能力协商 ---- */
+/* 介质诊断前提：控制器钩子齐备且诊断区非空 */
+static int diag_media_conf_ok(const diag_media_conf_t *m)
+{
+    return (m != NULL) && (m->write != NULL) && (m->read != NULL) && (m->diag_len != 0);
+}
+
+/* ---- 板级能力协商 ----
+ *
+ *   每项能力都要同时满足"板级前提"和"库侧可执行"两类条件，任一不满足就记为缺失（禁用）：
+ *     - 板级前提：本文件逐条校验，等价于对硬件设计的要求（见 diag_config.h 第 3 段注释）；
+ *     - 库侧可执行：所需寄存器在芯片层表里存在、所需钩子齐备。
+ *   第二类的核对在 diag_sched.c 建片时做（diag_feat_ready()），因为要把"寄存器缺失"
+ *   体现为时间片不存在，而不是一堆空转的时间片。
+ */
 
 void diag_config_bind_board(const diag_board_conf_t *board)
 {
     uint32_t f = 0;
+    uint32_t i;
 
     s_board = board;
     if (board == NULL)
@@ -114,8 +128,12 @@ void diag_config_bind_board(const diag_board_conf_t *board)
         s_feat_absent  = 0; /* 未知，而非缺失 */
         return;
     }
+
+    /* PWM 环回：两通道不同、标称频率与输入时钟已知（频偏判定要以输入时钟折算分频值） */
     if ((board->pwm_loop != NULL) && (board->pwm_loop->master_ch != DIAG_BOARD_NO_CH) &&
-        (board->pwm_loop->slave_ch != DIAG_BOARD_NO_CH) && (board->pwm_loop->freq_hz != 0))
+        (board->pwm_loop->slave_ch != DIAG_BOARD_NO_CH) &&
+        (board->pwm_loop->master_ch != board->pwm_loop->slave_ch) && (board->pwm_loop->freq_hz != 0) &&
+        (board->pwm_loop->src_clk_hz > board->pwm_loop->freq_hz) && (board->pwm_loop->tol_ppm != 0))
     {
         f |= DIAG_FEAT_PWM_LOOPBACK;
     }
@@ -128,13 +146,21 @@ void diag_config_bind_board(const diag_board_conf_t *board)
     {
         f |= DIAG_FEAT_DDR_ECC;
     }
-    if ((board->gmac_comm != NULL) && (board->gmac_comm->mode != DIAG_GMAC_COMM_NONE))
+    /* GMAC 内部回环：必须给到诊断独占的描述符环与报文缓冲（DMA 可达、非缓存） */
+    if ((board->gmac_comm != NULL) && (board->gmac_comm->mode != DIAG_GMAC_COMM_NONE) &&
+        (board->gmac_comm->desc_base != 0) && (board->gmac_comm->buf_base != 0) &&
+        (board->gmac_comm->buf_len >= (2u * DIAG_GMAC_FRAME_LEN)))
     {
         f |= DIAG_FEAT_GMAC_COMM;
     }
-    if ((board->uart_comms != NULL) && (board->uart_comm_cnt != 0))
+    /* UART：至少一个通道填了有效模式 */
+    for (i = 0; (board->uart_comms != NULL) && (i < board->uart_comm_cnt); i++)
     {
-        f |= DIAG_FEAT_UART_COMM;
+        if (board->uart_comms[ i ].mode != DIAG_UART_COMM_NONE)
+        {
+            f |= DIAG_FEAT_UART_COMM;
+            break;
+        }
     }
     if ((board->i2c_slaves != NULL) && (board->i2c_cnt != 0))
     {
@@ -144,17 +170,27 @@ void diag_config_bind_board(const diag_board_conf_t *board)
     {
         f |= DIAG_FEAT_GPIO_PAIRS;
     }
-    if ((board->hpet_cmp != NULL) && (board->hpet_cmp->window_us != 0) && (board->hpet_cmp->tol_ppm != 0))
+    /* HPET 比对：频率必须已知，否则无从折算 */
+    if ((board->hpet_cmp != NULL) && (board->hpet_cmp->tol_ppm != 0) && (board->hpet_cmp->cnt_hz != 0))
     {
         f |= DIAG_FEAT_HPET_CMP;
     }
-    if (board->sdio_media != DIAG_SDIO_NONE)
+    if (diag_media_conf_ok(board->sdio_media))
     {
         f |= DIAG_FEAT_SDIO_RW;
+    }
+    if (diag_media_conf_ok(board->emmc_media))
+    {
+        f |= DIAG_FEAT_EMMC_RW;
     }
 
     s_feat_present = f;
     s_feat_absent  = DIAG_FEAT_ALL & ~f;
+}
+
+int diag_board_feat(uint32_t bit)
+{
+    return (s_board != NULL) && ((s_feat_present & bit) != 0);
 }
 
 /* 板级协商表里查该外设组的约束（无板级配置或未列出返回 NULL=不裁剪） */

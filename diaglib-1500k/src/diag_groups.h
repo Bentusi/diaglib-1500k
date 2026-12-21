@@ -52,5 +52,6 @@ extern const diag_reg_group_t diag_grp_hpet;
 extern const diag_reg_group_t diag_grp_i2c;
 extern const diag_reg_group_t diag_grp_pwm;
 extern const diag_reg_group_t diag_grp_gmac;
+extern const diag_reg_group_t diag_grp_ddr_ecc;
 
 #endif /* __DIAG_GROUPS_H__ */
