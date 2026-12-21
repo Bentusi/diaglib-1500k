@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 #include "diag_api.h"
-#include "diag_port.h"
+#include "diag_config.h"
 
 /* 当前阶段（未 diag_init 时为 DIAG_PHASE_BOOT） */
 diag_phase_t diag_int_phase(void);
@@ -18,6 +18,18 @@ int diag_int_ready(void);
 
 /* 取端口（未初始化返回 NULL） */
 const diag_port_t *diag_int_port(void);
+
+/* ---- 总体配置（src/diag_config.c）---- */
+
+/* 校验端口与运行参数，把"调用方配置覆盖缺省"后的最终值写入 out；
+   成功后板级配置即完成绑定（diag_board/diag_board_features 可读） */
+int diag_config_load(const diag_port_t *port, const diag_config_t *cfg, diag_config_t *out);
+
+/* 绑定板级配置并重算能力位（传 NULL 表示不裁剪，能力位回到"未知"） */
+void diag_config_bind_board(const diag_board_conf_t *board);
+
+/* 查某外设组的板级约束，未列出返回 NULL */
+const diag_periph_conf_t *diag_board_periph(const char *group);
 
 /* ---- 移植层包装：端口未提供对应回调时安全退化 ---- */
 

@@ -18,7 +18,7 @@
 #include <stdarg.h>
 
 #include "diaglib/diag_api.h"
-#include "diaglib/diag_port.h"
+#include "diaglib/diag_config.h"
 
 /* 工程既有能力 */
 #include "loongarchregs.h" /* csr_readq / csr_writeq / CSR_CRMD_IE */

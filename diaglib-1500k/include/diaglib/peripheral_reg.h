@@ -65,8 +65,9 @@ typedef struct
     uint64_t    mode_val;  /* 命中该视图时模式位的取值 */
 } diag_reg_group_t;
 
-/* 枚举全部外设寄存器组，供调度器/清单工具/主机模型使用 */
-const diag_reg_group_t *diag_reg_groups(uint32_t *count);
+/* 枚举全部外设寄存器组，供调度器/清单工具/主机模型使用。
+   组定义在 src/periph/ 下按"一个物理外设一个文件"排布，注册顺序见 src/diag_reg_groups.c。 */
+const diag_reg_group_t *const *diag_reg_groups(uint32_t *count);
 
 /* 按组名查寄存器组（找不到返回 NULL） */
 const diag_reg_group_t *diag_reg_group_find(const char *group_name);

@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 #include <stdarg.h>
-#include "diaglib/diag_port.h"
+#include "diaglib/diag_config.h"
 
 /* 用库里的寄存器描述表建立"完美硬件"（必须在 diag_init 之前调用） */
 void diag_sim_seed(void);

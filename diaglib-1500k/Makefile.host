@@ -1,7 +1,7 @@
 # diaglib-1500k 主机模拟构建/自检
 #
-#   make -f Makefile.host        仅编译
-#   make -f Makefile.host test   编译并运行 16 条断言，全绿返回 0
+#   make -f Makefile.host          仅编译
+#   make -f Makefile.host test     编译并运行 main/main.c 里的全部断言，全绿返回 0
 #   make -f Makefile.host clean
 #
 # 目标机静态库请用 CMake（需要 loongarch64-gnu-elf 工具链）：
@@ -9,24 +9,21 @@
 
 CC      ?= gcc
 BUILD   ?= build-host
-CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM -Iinclude -Iinclude/diaglib
-SRCS    := $(wildcard src/*.c) port/host/diag_sim.c port/board_template_conf.c \
-           sample/sample_host.c sample/board_mcc201_conf.c
-TARGET  := $(BUILD)/sample_host
+CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM -Iinclude -Iinclude/diaglib -Isrc
+SRCS    := $(wildcard src/*.c) $(wildcard src/periph/*.c) port/host/diag_sim.c \
+           port/board_template_conf.c main/main.c
+TARGET  := $(BUILD)/diag_demo
 
-.PHONY: all test clean manifest
+.PHONY: all test clean
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS) $(wildcard include/diaglib/*.h)
+$(TARGET): $(SRCS) $(wildcard include/diaglib/*.h) src/diag_groups.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(SRCS)
 
 test: $(TARGET)
 	@./$(TARGET)
-
-manifest:
-	/home/wei/.venvs/xlsx/bin/python tools/gen_manifest.py
 
 clean:
 	@rm -rf $(BUILD)

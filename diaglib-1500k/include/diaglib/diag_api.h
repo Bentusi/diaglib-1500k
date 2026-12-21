@@ -3,7 +3,8 @@
 
 /**************************************************************************************************
  * Filename:   diag_api.h
- * Purpose:    diaglib-1500k 对外唯一接口。
+ * Purpose:    diaglib-1500k 对外接口：生命周期（init/boot_diag/run_step）与结果查询。
+ *             端口、运行参数与板级配置见 diag_config.h。
  *             两种用法：
  *               1) 上电初始化阶段：diag_boot_diag() 一次性跑完全部诊断项（允许破坏性/需恢复项）
  *               2) 运行阶段：周期钩子里调用 diag_run_step()，按时间片推进分步诊断
@@ -17,8 +18,7 @@
  **************************************************************************************************/
 
 #include <stdint.h>
-#include "diag_port.h"
-#include "diag_board_conf.h"
+#include "diag_config.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,17 +30,6 @@ typedef enum
     DIAG_PHASE_BOOT = 0, /* 上电初始化阶段：全量诊断，允许需恢复的写操作 */
     DIAG_PHASE_RUN  = 1, /* 运行阶段：只读、分片 */
 } diag_phase_t;
-
-/* 诊断分组（用于 diag_config_t.group_mask 勾选运行期参与范围） */
-#define DIAG_GRP_KERNEL   (0x00000001u) /* CPU 通用寄存器 */
-#define DIAG_GRP_INST     (0x00000002u) /* CPU 指令集（按指令类逐项分片） */
-#define DIAG_GRP_CONF_REG (0x00000004u) /* 芯片配置寄存器（只读比对基线） */
-#define DIAG_GRP_INT_REG  (0x00000008u) /* 中断控制器/IO 中断寄存器 */
-#define DIAG_GRP_BUS_REG  (0x00000010u) /* DMA / 交叉开关 / PCIe 寄存器 */
-#define DIAG_GRP_IF_REG   (0x00000020u) /* UART/SPI/I2C/CAN/PWM/GMAC/GPIO/HPET/SDIO/eMMC/CRP */
-#define DIAG_GRP_RAM      (0x00000040u) /* RAM 分区扫描（备份-测试-恢复） */
-#define DIAG_GRP_ROM      (0x00000080u) /* 常量区 CRC 扫描 */
-#define DIAG_GRP_ALL      (0x000000FFu)
 
 /* 时间片类别：说明该片被允许做哪类访问，供调度器与审计使用 */
 typedef enum
@@ -62,18 +51,6 @@ typedef struct
     uint8_t     in_boot;  /* 1=参与上电全诊断（板级 boot_write=0 的业务占用组为 0） */
     uint32_t    est_us;   /* 标称单片耗时，用于时间片排布与超时预检 */
 } diag_item_info_t;
-
-/* 运行期配置 */
-typedef struct
-{
-    uint32_t window_us;            /* 单次 diag_run_step() 允许占用的最大时间（0=用默认 1000us） */
-    uint32_t ram_bytes_per_slice;  /* RAM 分片字节数（8 的倍数，<=1024，0=用默认 512） */
-    uint32_t rom_bytes_per_slice;  /* 常量区分片字节数（8 的倍数，0=用默认 4096） */
-    uint32_t group_mask;           /* 运行期参与的诊断分组，DIAG_GRP_* 或运算（0=用默认 DIAG_GRP_ALL） */
-    uint8_t  stop_on_error;        /* 上电全诊断遇到首个错误即返回（1=停，0=跑完全部并累计） */
-    /* 板级配置（NULL=不裁剪，行为与旧版一致）。静态数据，库只保存指针不拷贝。 */
-    const diag_board_conf_t *board;
-} diag_config_t;
 
 /* 运行期进度快照 */
 typedef struct
@@ -146,17 +123,6 @@ int diag_item_stat_at(uint32_t idx, diag_item_stat_t *out);
 
 /* 诊断项静态表（供 sample 与清单工具核对，diag_init 之后内容才最终确定） */
 const diag_item_info_t *diag_item_table(uint32_t *n);
-
-/* ---- 板级能力协商 ---- */
-
-/* 当前绑定的板级配置（未绑定返回 NULL） */
-const diag_board_conf_t *diag_board(void);
-
-/* 板级配置推导出的能力位：
-   present = 板上具备、对应扩展诊断项已具备开工前提；
-   absent  = 板上缺失/未确认（禁用，不算诊断错误）。
-   未绑定板级配置时两者均为 0（未知，而非缺失）。 */
-int diag_board_features(uint32_t *present, uint32_t *absent);
 
 /* 错误码 -> 可读描述 */
 const char *diag_strerror(int err);

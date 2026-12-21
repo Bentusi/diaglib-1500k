@@ -1,0 +1,106 @@
+/**************************************************************************************************
+ * Filename:   diag_reg_groups.c
+ * Purpose:    芯片层寄存器组注册表：把 src/periph/ 下各外设文件的组描述符按固定顺序串起来，
+ *             供调度器建片、基线快照、能力协商与主机模型枚举使用。
+ *             换芯片 = 换一批 periph 文件 + 改这一张表；其余代码与本文件无关。
+ **************************************************************************************************/
+
+#include "peripheral_reg.h"
+#include "diag_groups.h"
+#include <stddef.h>
+
+/* 别名视图（can_extended / uart_clk）排在各自主视图之后：基线快照与主机模型
+   都按"先主视图后别名视图"的顺序建表，顺序颠倒会让别名视图挂到未初始化的单元上。 */
+static const diag_reg_group_t *const g_reg_groups[] = {
+    &diag_grp_dma,
+    &diag_grp_bridge_int_ctrl,
+    &diag_grp_node_io_int,
+    &diag_grp_ext_io_int,
+    &diag_grp_cross_switch,
+    &diag_grp_can,
+    &diag_grp_can_extended,
+    &diag_grp_node_gpio,
+    &diag_grp_southbridge_gpio,
+    &diag_grp_des,
+    &diag_grp_aes,
+    &diag_grp_pcie_conf,
+    &diag_grp_pcie_port_conf,
+    &diag_grp_spi,
+    &diag_grp_uart,
+    &diag_grp_uart_clk,
+    &diag_grp_sdio,
+    &diag_grp_emmc,
+    &diag_grp_hpet,
+    &diag_grp_i2c,
+    &diag_grp_pwm,
+    &diag_grp_gmac,
+};
+
+#define REG_GROUP_COUNT (sizeof(g_reg_groups) / sizeof(g_reg_groups[ 0 ]))
+
+const diag_reg_group_t *const *diag_reg_groups(uint32_t *count)
+{
+    if (count != NULL)
+    {
+        *count = REG_GROUP_COUNT;
+    }
+    return g_reg_groups;
+}
+
+uint64_t diag_reg_group_base(const diag_reg_group_t *grp, uint64_t channel)
+{
+    if ((grp == NULL) || (grp->base == NULL) || (channel >= grp->channels))
+    {
+        return 0;
+    }
+    return grp->base(channel);
+}
+
+/* 名字比较：不引入 string.h，避免诊断库与业务侧 libc 配置耦合 */
+static int compare_name(const char *a, const char *b)
+{
+    while ((*a != '\0') && (*a == *b))
+    {
+        a++;
+        b++;
+    }
+    return (int)((unsigned char)*a - (unsigned char)*b);
+}
+
+int diag_reg_group_has_cycle_read(const char *group_name)
+{
+    const diag_reg_group_t *grp = diag_reg_group_find(group_name);
+    const reg_t            *reg;
+    uint32_t                j;
+
+    if (grp == NULL)
+    {
+        return 0;
+    }
+    for (j = 0, reg = grp->regs; j < grp->reg_cnt; j++, reg++)
+    {
+        if (NEED_CYCLE_READ_DIAG(reg))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+const diag_reg_group_t *diag_reg_group_find(const char *group_name)
+{
+    uint32_t i;
+
+    if (group_name == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < REG_GROUP_COUNT; i++)
+    {
+        if (compare_name(g_reg_groups[ i ]->name, group_name) == 0)
+        {
+            return g_reg_groups[ i ];
+        }
+    }
+    return NULL;
+}

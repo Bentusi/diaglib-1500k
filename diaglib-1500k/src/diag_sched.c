@@ -22,6 +22,14 @@
  *               - 推进：每次 diag_run_step() 在 window_us 时间窗内连续执行整数个时间片，
  *                 装不下下一个片就退出；一轮走完即返回，不在单个周期内刷完整轮。
  *               - 每片单独进出临界区，中断延迟上限 = 单片耗时，而不是整窗口耗时。
+ *
+ *             本库的文件组织（一个物理外设一个文件，总体配置集中一处）：
+ *               include/diaglib/diag_config.h + src/diag_config.c —— 移植层/运行层/板级层三段配置与能力协商；
+ *               src/periph/diag_<外设>.c                          —— 该外设的寄存器表、基址换算、诊断入口、组描述符；
+ *               src/diag_groups.h                                 —— 组描述符宏与各 extern 声明；
+ *               src/diag_reg_groups.c                             —— 组注册表（枚举顺序即建片与基线采集顺序）；
+ *               src/diag_reg_diag.c                               —— 寄存器级诊断引擎与错误码归一；
+ *               src/diag_sched.c（本文件）                        —— 唯一的状态所有权与时间片调度，不认识任何寄存器地址。
  **************************************************************************************************/
 
 #include <stdint.h>
@@ -51,7 +59,7 @@ typedef struct
     const char  *name;     /* 片名（外设项自动追加通道号） */
     const char  *group;    /* 寄存器组名（非外设项为 NULL） */
     uint32_t     grp_bit;  /* DIAG_GRP_* */
-    uint64_t     channels; /* 展开通道数，非外设项填 1 */
+    uint64_t     channels; /* 非外设项的展开片数；外设项填 0，通道数取自寄存器组描述符 */
     diag_exec_fn fn;
     uint32_t     est_us;   /* 非外设项的标称耗时；外设项忽略此值，按寄存器数折算 */
     uint8_t      kind;     /* diag_slice_kind_t */
@@ -98,10 +106,6 @@ typedef struct
     ramDiag_t          ram;
     romDiag_t          rom;
 
-    const diag_board_conf_t *board;
-    uint32_t           feat_present;
-    uint32_t           feat_absent;
-
     uint64_t           wr_blocked;
     uint64_t           wr_issued;
 } diag_state_t;
@@ -114,27 +118,7 @@ static int slice_baseline_reg(uint64_t arg, diag_phase_t phase);
 static int slice_ram(uint64_t arg, diag_phase_t phase);
 static int slice_rom(uint64_t arg, diag_phase_t phase);
 
-/* ---- 外设通道展开数（与原 dev_diags 覆盖集对齐，多的通道默认按表存在）---- */
-
-#define CH_DMA            (1)
-#define CH_BRIDGE_INT     (1)
-#define CH_NODE_IO_INT    (1)
-#define CH_EXT_IO_INT     (1)
-#define CH_CROSS_SWITCH   (1)
-#define CH_CAN            (6)
-#define CH_NODE_GPIO      (1)
-#define CH_SOUTHBRIDGE_GPIO (1)
-#define CH_CRYPTO         (1)
-#define CH_PCIE_CONF      (1)
-#define CH_PCIE_PORT      (1)
-#define CH_SPI            (4)
-#define CH_UART           (11)
-#define CH_SDIO           (1)
-#define CH_EMMC           (1)
-#define CH_HPET           (1)
-#define CH_I2C            (4)
-#define CH_PWM            (6)
-#define CH_GMAC           (2)
+/* ---- 外设通道展开数（取自 src/periph/ 里的寄存器组描述符，本文件不再重复定义）---- */
 
 /*
  * 静态描述表 —— 顺序即上电阶段的执行顺序，也是运行阶段一轮内的推进顺序。
@@ -143,39 +127,41 @@ static int slice_rom(uint64_t arg, diag_phase_t phase);
  *      出了偏差，运行阶段也会以基线漂移的形式报出来，而不是把错误基线静默带上；
  *   2) CPU 侧（通用寄存器/指令）在前，外设次之，最重的 RAM/ROM 放最后；
  *   3) RAM/ROM 自管内部游标，各只占一个表项。
+ * channels：外设项填 0，建片时按 group 从寄存器组描述符取实际通道数；
+ *           非外设项（指令类等）填展开个数。
  */
 static const item_desc_t g_item_desc[] = {
-    { "reg_baseline",     NULL,                DIAG_GRP_INT_REG, 1,                  slice_baseline_reg,          0,   DIAG_SL_READONLY, 1 },
+    { "reg_baseline"     , NULL              , DIAG_GRP_INT_REG , 1, slice_baseline_reg, 0, DIAG_SL_READONLY, 1 },
 
-    { "gen_reg",          NULL,                DIAG_GRP_KERNEL,  1,                  diag_item_gen_reg,           60,  DIAG_SL_READONLY, 0 },
-    { "inst",             NULL,                DIAG_GRP_INST,    DIAG_INST_SLICES,   diag_item_inst,              150, DIAG_SL_READONLY, 0 },
+    { "gen_reg"          , NULL              , DIAG_GRP_KERNEL  , 1, diag_item_gen_reg, 60, DIAG_SL_READONLY, 0 },
+    { "inst"             , NULL              , DIAG_GRP_INST    , DIAG_INST_SLICES, diag_item_inst, 150, DIAG_SL_READONLY, 0 },
 
-    { "conf_reg_baseline", NULL,               DIAG_GRP_CONF_REG, 1,                 diag_item_conf_reg_baseline, 20,  DIAG_SL_READONLY, 1 },
-    { "conf_reg",         NULL,                DIAG_GRP_CONF_REG, 1,                 diag_item_conf_reg,          30,  DIAG_SL_READONLY, 0 },
+    { "conf_reg_baseline", NULL              , DIAG_GRP_CONF_REG, 1, diag_item_conf_reg_baseline, 20, DIAG_SL_READONLY, 1 },
+    { "conf_reg"         , NULL              , DIAG_GRP_CONF_REG, 1, diag_item_conf_reg, 30, DIAG_SL_READONLY, 0 },
 
-    { "bridge_int_ctrl",  "bridge_int_ctrl",   DIAG_GRP_INT_REG, CH_BRIDGE_INT,      diag_bridge_int_ctrl_reg,    0,   DIAG_SL_DEV_WR,   0 },
-    { "node_io_int",      "node_io_int",       DIAG_GRP_INT_REG, CH_NODE_IO_INT,     diag_node_io_int_reg,        0,   DIAG_SL_DEV_WR,   0 },
-    { "ext_io_int",       "ext_io_int",        DIAG_GRP_INT_REG, CH_EXT_IO_INT,      diag_ext_io_int_reg,         0,   DIAG_SL_DEV_WR,   0 },
-    { "cross_switch",     "cross_switch",      DIAG_GRP_BUS_REG, CH_CROSS_SWITCH,    diag_cross_switch_reg,       0,   DIAG_SL_DEV_WR,   0 },
-    { "dma",              "dma",               DIAG_GRP_BUS_REG, CH_DMA,             diag_dma_reg,                0,   DIAG_SL_DEV_WR,   0 },
-    { "pcie_conf",        "pcie_conf",         DIAG_GRP_BUS_REG, CH_PCIE_CONF,       diag_pcie_conf_reg,          0,   DIAG_SL_DEV_WR,   0 },
-    { "pcie_port_conf",   "pcie_port_conf",    DIAG_GRP_BUS_REG, CH_PCIE_PORT,       diag_pcie_port_conf_reg,     0,   DIAG_SL_DEV_WR,   0 },
+    { "bridge_int_ctrl"  , "bridge_int_ctrl" , DIAG_GRP_INT_REG , 0, diag_bridge_int_ctrl_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "node_io_int"      , "node_io_int"     , DIAG_GRP_INT_REG , 0, diag_node_io_int_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "ext_io_int"       , "ext_io_int"      , DIAG_GRP_INT_REG , 0, diag_ext_io_int_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "cross_switch"     , "cross_switch"    , DIAG_GRP_BUS_REG , 0, diag_cross_switch_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "dma"              , "dma"             , DIAG_GRP_BUS_REG , 0, diag_dma_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "pcie_conf"        , "pcie_conf"       , DIAG_GRP_BUS_REG , 0, diag_pcie_conf_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "pcie_port_conf"   , "pcie_port_conf"  , DIAG_GRP_BUS_REG , 0, diag_pcie_port_conf_reg, 0, DIAG_SL_DEV_WR, 0 },
 
-    { "uart",             "uart",              DIAG_GRP_IF_REG,  CH_UART,            diag_uart_reg,               0,   DIAG_SL_DEV_WR,   0 },
-    { "spi",              "spi",               DIAG_GRP_IF_REG,  CH_SPI,             diag_spi_reg,                0,   DIAG_SL_DEV_WR,   0 },
-    { "i2c",              "i2c",               DIAG_GRP_IF_REG,  CH_I2C,             diag_i2c_reg,                0,   DIAG_SL_DEV_WR,   0 },
-    { "can",              "can",               DIAG_GRP_IF_REG,  CH_CAN,             diag_can_reg,                0,   DIAG_SL_DEV_WR,   0 },
-    { "pwm",              "pwm",               DIAG_GRP_IF_REG,  CH_PWM,             diag_pwm_reg,                0,   DIAG_SL_DEV_WR,   0 },
-    { "gmac",             "gmac",              DIAG_GRP_IF_REG,  CH_GMAC,            diag_gmac_reg,               0,   DIAG_SL_DEV_WR,   0 },
-    { "gpio_node",        "node_gpio",         DIAG_GRP_IF_REG,  CH_NODE_GPIO,       diag_node_gpio_reg,          0,   DIAG_SL_DEV_WR,   0 },
-    { "gpio_southbridge", "southbridge_gpio",  DIAG_GRP_IF_REG,  CH_SOUTHBRIDGE_GPIO, diag_southbridge_gpio_reg,   0,   DIAG_SL_DEV_WR,   0 },
-    { "crypto",           "des",               DIAG_GRP_IF_REG,  CH_CRYPTO,          diag_crypto_reg,             0,   DIAG_SL_DEV_WR,   0 },
-    { "hpet",             "hpet",              DIAG_GRP_IF_REG,  CH_HPET,            diag_hpet_reg,               0,   DIAG_SL_DEV_WR,   0 },
-    { "sdio",             "sdio",              DIAG_GRP_IF_REG,  CH_SDIO,            diag_sdio_reg,               0,   DIAG_SL_DEV_WR,   0 },
-    { "emmc",             "emmc",              DIAG_GRP_IF_REG,  CH_EMMC,            diag_emmc_reg,               0,   DIAG_SL_DEV_WR,   0 },
+    { "uart"             , "uart"            , DIAG_GRP_IF_REG  , 0, diag_uart_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "spi"              , "spi"             , DIAG_GRP_IF_REG  , 0, diag_spi_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "i2c"              , "i2c"             , DIAG_GRP_IF_REG  , 0, diag_i2c_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "can"              , "can"             , DIAG_GRP_IF_REG  , 0, diag_can_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "pwm"              , "pwm"             , DIAG_GRP_IF_REG  , 0, diag_pwm_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "gmac"             , "gmac"            , DIAG_GRP_IF_REG  , 0, diag_gmac_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "gpio_node"        , "node_gpio"       , DIAG_GRP_IF_REG  , 0, diag_node_gpio_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "gpio_southbridge" , "southbridge_gpio", DIAG_GRP_IF_REG  , 0, diag_southbridge_gpio_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "crypto"           , "des"             , DIAG_GRP_IF_REG  , 0, diag_crypto_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "hpet"             , "hpet"            , DIAG_GRP_IF_REG  , 0, diag_hpet_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "sdio"             , "sdio"            , DIAG_GRP_IF_REG  , 0, diag_sdio_reg, 0, DIAG_SL_DEV_WR, 0 },
+    { "emmc"             , "emmc"            , DIAG_GRP_IF_REG  , 0, diag_emmc_reg, 0, DIAG_SL_DEV_WR, 0 },
 
-    { "ram",              NULL,                DIAG_GRP_RAM,     1,                  slice_ram,                   0,   DIAG_SL_RAM_RW,   0 },
-    { "rom_crc",          NULL,                DIAG_GRP_ROM,     1,                  slice_rom,                   0,   DIAG_SL_CRC,      0 },
+    { "ram"              , NULL              , DIAG_GRP_RAM     , 1, slice_ram, 0, DIAG_SL_RAM_RW, 0 },
+    { "rom_crc"          , NULL              , DIAG_GRP_ROM     , 1, slice_rom, 0, DIAG_SL_CRC, 0 },
 };
 
 #define ITEM_DESC_COUNT (sizeof(g_item_desc) / sizeof(g_item_desc[ 0 ]))
@@ -227,79 +213,11 @@ static uint32_t group_reg_count(const char *group)
     return (grp != NULL) ? grp->reg_cnt : 0;
 }
 
-/* 板级协商表里查该外设组的约束（无板级配置或未列出返回 NULL=不裁剪） */
-static const diag_periph_conf_t *board_periph(const char *group)
+/* 外设组的通道数（组名未在 src/periph/ 注册时返回 0，该项不建片） */
+static uint32_t group_channels(const char *group)
 {
-    uint32_t i;
-
-    if ((g_diag.board == NULL) || (group == NULL) || (g_diag.board->periphs == NULL))
-    {
-        return NULL;
-    }
-    for (i = 0; i < g_diag.board->periph_cnt; i++)
-    {
-        if ((g_diag.board->periphs[ i ].group != NULL) &&
-            (strcmp(g_diag.board->periphs[ i ].group, group) == 0))
-        {
-            return &g_diag.board->periphs[ i ];
-        }
-    }
-    return NULL;
-}
-
-/* 由板级配置推导能力位。缺失=禁用而非失败，供验收清单与自检输出使用。 */
-static void board_compute_features(void)
-{
-    const diag_board_conf_t *b = g_diag.board;
-    uint32_t                 f = 0;
-
-    if (b == NULL)
-    {
-        g_diag.feat_present = 0;
-        g_diag.feat_absent  = 0; /* 未知，而非缺失 */
-        return;
-    }
-    if ((b->pwm_loop != NULL) && (b->pwm_loop->master_ch != DIAG_BOARD_NO_CH) &&
-        (b->pwm_loop->slave_ch != DIAG_BOARD_NO_CH) && (b->pwm_loop->freq_hz != 0))
-    {
-        f |= DIAG_FEAT_PWM_LOOPBACK;
-    }
-    if ((b->spi_nor != NULL) && (b->spi_nor->erase != NULL) && (b->spi_nor->write != NULL) &&
-        (b->spi_nor->read != NULL) && (b->spi_nor->diag_len != 0))
-    {
-        f |= DIAG_FEAT_SPI_NOR;
-    }
-    if ((b->ecc != NULL) && (b->ecc->present != 0))
-    {
-        f |= DIAG_FEAT_DDR_ECC;
-    }
-    if ((b->gmac_comm != NULL) && (b->gmac_comm->mode != DIAG_GMAC_COMM_NONE))
-    {
-        f |= DIAG_FEAT_GMAC_COMM;
-    }
-    if ((b->uart_comms != NULL) && (b->uart_comm_cnt != 0))
-    {
-        f |= DIAG_FEAT_UART_COMM;
-    }
-    if ((b->i2c_slaves != NULL) && (b->i2c_cnt != 0))
-    {
-        f |= DIAG_FEAT_I2C_COMM;
-    }
-    if ((b->gpio_pairs != NULL) && (b->gpio_cnt != 0))
-    {
-        f |= DIAG_FEAT_GPIO_PAIRS;
-    }
-    if ((b->hpet_cmp != NULL) && (b->hpet_cmp->window_us != 0) && (b->hpet_cmp->tol_ppm != 0))
-    {
-        f |= DIAG_FEAT_HPET_CMP;
-    }
-    if (b->sdio_media != DIAG_SDIO_NONE)
-    {
-        f |= DIAG_FEAT_SDIO_RW;
-    }
-
-    g_diag.feat_present = f;
-    g_diag.feat_absent  = DIAG_FEAT_ALL & ~f;
+    const diag_reg_group_t *grp = diag_reg_group_find(group);
+    return (grp != NULL) ? grp->channels : 0;
 }
 
 /* ---- 状态/端口访问器 ---- */
@@ -419,7 +337,7 @@ static int build_slices(void)
 {
     const item_desc_t *d;
     slice_t           *s;
-    uint32_t           i, regcnt, est;
+    uint32_t           i, regcnt, est, nch;
     uint64_t           ch;
 
     g_diag.slice_cnt = 0;
@@ -430,22 +348,26 @@ static int build_slices(void)
         const diag_periph_conf_t *pc;
         uint32_t                  mask;
 
-        d  = &g_item_desc[ i ];
-        pc = board_periph(d->group);
+        d = &g_item_desc[ i ];
         if (d->group == NULL)
         {
-            mask = 1u; /* 非外设项：单通道 */
-        }
-        else if (pc != NULL)
-        {
-            mask = pc->chan_mask; /* 板级裁剪：只展开实存且允许诊断的通道 */
+            pc   = NULL;
+            nch  = (uint32_t)d->channels;
+            mask = 1u; /* 非外设项：单片，内部自行推进游标 */
         }
         else
         {
-            mask = (d->channels >= 32u) ? 0xFFFFFFFFu : ((1u << d->channels) - 1u);
+            pc  = diag_board_periph(d->group);
+            nch = group_channels(d->group);
+            if (nch == 0)
+            {
+                continue; /* src/periph/ 里没有这个组（换芯片后删掉的外设文件） */
+            }
+            /* 板级裁剪：只展开板上实存且允许诊断的通道 */
+            mask = (pc != NULL) ? pc->chan_mask : ((nch >= 32u) ? 0xFFFFFFFFu : ((1u << nch) - 1u));
         }
 
-        for (ch = 0; ch < d->channels; ch++)
+        for (ch = 0; ch < nch; ch++)
         {
             if ((mask & (1u << ch)) == 0)
             {
@@ -458,7 +380,7 @@ static int build_slices(void)
             s = &g_diag.slices[ g_diag.slice_cnt ];
             (void)memset(s, 0, sizeof(*s));
 
-            make_name(s->name, d->name, ch, (d->channels > 1) ? 1 : 0);
+            make_name(s->name, d->name, ch, (nch > 1) ? 1 : 0);
             s->grp_bit = d->grp_bit;
             s->kind    = d->kind;
             s->fn      = d->fn;
@@ -605,61 +527,14 @@ int diag_init(const diag_port_t *port, const diag_config_t *cfg)
 {
     diag_config_t local;
 
-    if ((port == NULL) || (port->now_us == NULL) || (port->crit_enter == NULL) || (port->crit_exit == NULL))
+    /* 端口校验 + 运行参数缺省填充 + 板级配置绑定与能力协商，全部在 diag_config.c */
+    if (diag_config_load(port, cfg, &local) != 0)
     {
         return ERR_DIAG_PARAM;
-    }
-    if ((port->ram_base == 0) || (port->ram_len < RAM_DIAG_MAX_SLICE) || (port->rom_base == 0) || (port->rom_len == 0))
-    {
-        return ERR_DIAG_PARAM;
-    }
-    if (((port->ram_len % 8) != 0) || ((port->rom_len % 8) != 0))
-    {
-        return ERR_DIAG_PARAM; /* 诊断单元为 8 字节，长度必须对齐 */
-    }
-
-    (void)memset(&local, 0, sizeof(local));
-    local.window_us           = 1000u;
-    local.ram_bytes_per_slice = 512u;
-    local.rom_bytes_per_slice = 4096u;
-    local.group_mask          = DIAG_GRP_ALL;
-    local.stop_on_error       = 0u;
-    if (cfg != NULL)
-    {
-        local = *cfg;
-    }
-    if (local.window_us == 0)
-    {
-        local.window_us = 1000u;
-    }
-    if ((local.ram_bytes_per_slice == 0) || (local.ram_bytes_per_slice > RAM_DIAG_MAX_SLICE))
-    {
-        local.ram_bytes_per_slice = 512u;
-    }
-    if (local.rom_bytes_per_slice == 0)
-    {
-        local.rom_bytes_per_slice = 4096u;
-    }
-    if (local.group_mask == 0)
-    {
-        local.group_mask = DIAG_GRP_ALL;
-    }
-    if (((local.ram_bytes_per_slice % 8) != 0) || ((local.rom_bytes_per_slice % 8) != 0))
-    {
-        return ERR_DIAG_PARAM;
-    }
-    if (local.board != NULL)
-    {
-        if ((local.board->version != DIAG_BOARD_CONF_VERSION) ||
-            (local.board->size < sizeof(diag_board_conf_t)))
-        {
-            return ERR_DIAG_PARAM; /* 结构版本不符：调用方与库不是同一套头文件 */
-        }
     }
 
     g_diag.port          = port;
     g_diag.cfg           = local;
-    g_diag.board         = local.board;
     g_diag.ready         = 0;
     g_diag.phase         = DIAG_PHASE_BOOT;
     g_diag.wr_blocked    = 0;
@@ -667,7 +542,6 @@ int diag_init(const diag_port_t *port, const diag_config_t *cfg)
     g_diag.round_done    = 0;
     (void)memset(&g_diag.st, 0, sizeof(g_diag.st));
     g_diag.st.inited = 1;
-    board_compute_features();
 
     g_diag.ram.mdb.addr       = port->ram_base;
     g_diag.ram.mdb.len        = port->ram_len;
@@ -873,20 +747,4 @@ const diag_item_info_t *diag_item_table(uint32_t *n)
         *n = g_diag.ready ? g_diag.slice_cnt : 0;
     }
     return g_diag.view;
-}
-
-const diag_board_conf_t *diag_board(void)
-{
-    return g_diag.ready ? g_diag.board : NULL;
-}
-
-int diag_board_features(uint32_t *present, uint32_t *absent)
-{
-    if ((present == NULL) || (absent == NULL) || !g_diag.ready)
-    {
-        return ERR_DIAG_PARAM;
-    }
-    *present = g_diag.feat_present;
-    *absent  = g_diag.feat_absent;
-    return 0;
 }

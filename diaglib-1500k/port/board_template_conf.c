@@ -1,13 +1,13 @@
 /**************************************************************************************************
  * Filename:   board_template_conf.c
  * Purpose:    板级配置空模板：复制本文件，按原理图逐项填写。
- *             每一项的"缺省=禁用"语义见 diag_board_conf.h。
+ *             每一项的"缺省=禁用"语义见 diag_config.h 第 3 段。
  *             用法：diag_config_t.board = &g_diag_board_myboard; 然后 diag_init()。
  **************************************************************************************************/
 
 #include <stddef.h>
 
-#include "diaglib/diag_board_conf.h"
+#include "diaglib/diag_config.h"
 
 /* 需要裁剪/限制的外设组。未列出的组 = 全通道可用 + BOOT 允许写型自检。 */
 static const diag_periph_conf_t s_periphs[] = {

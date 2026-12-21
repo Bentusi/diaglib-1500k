@@ -1,0 +1,48 @@
+/****************************************************************################################**
+ * Filename:   diag_i2c.c
+ * Purpose:    LS2K1500 I2C 控制器（4 通道）寄存器诊断。
+ *             本文件自带该外设的寄存器描述表、通道基址换算、寄存器级诊断入口与寄存器组描述符，
+ *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
+ ****************************************************************################################**/
+
+#include "peripheral_reg.h"
+#include "diag_io.h"
+#include "errno_diag.h"
+#include "diag_groups.h"
+
+#define I2C_CHANNEL_MAX      (4)
+
+/* I2C寄存器描述
+ * CYCLE_READ 项：分频预置 PRERlo/PRERhi、控制 CTR、从机地址 SLV_CTRL —— 初始化后固定。
+ * TXR/RXR/CR/SR 在每次传输中变化（且 0x03、0x04 是读写别名偏移），不做基线比对。 */
+static reg_t i2c_reg[] = {
+    {"PRERlo", 0x00000000000000ff, 0x00, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"PRERhi", 0x00000000000000ff, 0x01, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CTR", 0x0000000000000020, 0x02, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"TXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"RXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"CR", 0x0000000000000000, 0x04, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"SR", 0x0000000000000000, 0x04, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"SLV_CTRL", 0x0000000000000000, 0x07, 0x00000000000000FF, 8, CYCLE_READ, 0}};
+#define I2C_REG_SIZE (sizeof(i2c_reg) / sizeof(i2c_reg[ 0 ]))
+
+static uint64_t i2c_base(uint64_t ch)
+{
+    if (ch >= I2C_CHANNEL_MAX)
+        return 0;
+    return (ch < 2) ? TO_UNCAC(0x1fe00120 + ch * 0x10) : TO_UNCAC(PCI_ADDR(2, 0) | (1ULL << 16) | ((ch % 2) << 8));
+}
+
+int diag_i2c_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = i2c_base(ch);
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+    return diag_map_reg_err(peripheral_diag(base, i2c_reg, I2C_REG_SIZE, phase), ERR_I2C_REG_INIT_VAL, ERR_I2C_REG_WR);
+}
+
+/* ---- 寄存器组描述 ---- */
+
+const diag_reg_group_t diag_grp_i2c = GRP("i2c", I2C_CHANNEL_MAX, i2c_base, i2c_reg, I2C_REG_SIZE);

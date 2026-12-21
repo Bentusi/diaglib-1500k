@@ -1,0 +1,110 @@
+/****************************************************************################################**
+ * Filename:   diag_can.c
+ * Purpose:    LS2K1500 CAN 控制器（6 通道）寄存器诊断：标准模式为主视图，扩展模式为别名视图。
+ *             本文件自带该外设的寄存器描述表、通道基址换算、寄存器级诊断入口与寄存器组描述符，
+ *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
+ ****************************************************************################################**/
+
+#include "peripheral_reg.h"
+#include "diag_io.h"
+#include "errno_diag.h"
+#include "diag_groups.h"
+
+#define CAN_CHANNEL_MAX      (6)
+
+/* can寄存器描述
+ * CYCLE_READ 项：控制 cr（掩码已排除 bit0 复位位）、验收码 acr、波特率 btr0/btr1，
+ * 均为初始化写入后运行期固定的配置；sr/ir 随总线状态实时变化，不比对。 */
+static reg_t can_standard_reg[] = {
+    {"cr", 0x01, 0x000, 0x000000000000000e, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* 7 - 4 bit位保留? */
+    {"cmr", 0x00, 0x001, 0x000000000000009f, 8, NO_NEED_DIAG, 0},
+    {"sr", 0x3c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ir", 0x00, 0x003, 0x000000000000001f, 8, INIT_VALUE, 0},
+    {"acr", 0x00, 0x004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"amr", 0x00, 0x005, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"btr0", 0x00, 0x006, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"btr1", 0x00, 0x007, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"ocr", 0x00, 0x008, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+};
+#define CAN_STANDARD_REG_SIZE (sizeof(can_standard_reg) / sizeof(can_standard_reg[ 0 ]))
+
+/* can扩展寄存器描述
+ * 同 uart_clk：本组是扩展模式的别名视图，基线快照按普通偏移直读、不切模式，
+ * 因此整组不标 CYCLE_READ（扩展模式本身由 BOOT 阶段的 diag_can_reg 切换并还原）。 */
+static reg_t can_extended_reg[] = {
+    {"ext_mod", 0x05, 0x000, 0x00000000000000d0, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_cmr", 0x00, 0x001, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"ext_sr", 0x0c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ext_ir", 0x00, 0x003, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ext_ier", 0x00, 0x004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_btr0", 0x00, 0x006, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_btr1", 0x00, 0x007, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_ocr", 0x00, 0x008, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"ext_arbitrat", 0x00, 0x00b, 0x000000000000001f, 8, INIT_VALUE, 0},
+    {"ext_emlr", 0x60, 0x00d, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_rxerr", 0x00, 0x00e, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_txerr", 0x00, 0x00f, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_rmcr", 0x00, 0x01d, 0x00000000000000ff, 8, INIT_VALUE, 0},
+};
+#define CAN_EXTENDED_REG_SIZE (sizeof(can_extended_reg) / sizeof(can_extended_reg[ 0 ]))
+
+static uint64_t can_base(uint64_t ch)
+{
+    return (ch >= CAN_CHANNEL_MAX) ? 0 : (uint64_t)(PCI_ADDR(2, 0) + 0x1000ULL + 0x100ULL * ch);
+}
+
+/**
+ * CAN 寄存器诊断。
+ *
+ * 旧实现无论是否周期诊断都会：CR=1（进复位）→ CMR=0x80（切扩展模式）→ 诊断扩展表 →
+ * 最后再 CR=1 收尾。也就是说跑一次诊断就把 CAN 留在复位态、模式被改掉，
+ * 这正是"运行诊断改动外设导致应用异常"的实例。本实现：
+ *   - RUN 阶段只诊断标准表里标了 CYCLE_READ 的寄存器，纯只读，不做任何写；
+ *   - BOOT 阶段做扩展表诊断，并且进模式前保存 CR/CMR、结束后逐项恢复。
+ */
+
+int diag_can_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = can_base(ch);
+    uint8_t  orig_cr, orig_cmr;
+    int      ret;
+
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+
+    ret = diag_map_reg_err(peripheral_diag(base, can_standard_reg, CAN_STANDARD_REG_SIZE, phase), ERR_CAN_STANDARD_REG_INIT_VAL,
+                           ERR_CAN_STANDARD_REG_WR);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    if (phase != DIAG_PHASE_BOOT)
+    {
+        return 0;
+    }
+
+    orig_cr  = (uint8_t)readb(base + 0x0);
+    orig_cmr = (uint8_t)readb(base + 0x1);
+
+    writeb(1, base + 0x0);        /* 进入复位模式才能改 CMR */
+    writeb(0x80, base + 0x1);     /* 切扩展模式 */
+
+    ret = diag_map_reg_err(peripheral_diag(base, can_extended_reg, CAN_EXTENDED_REG_SIZE, phase),
+                           ERR_CAN_EXTENDED_REG_INIT_VAL, ERR_CAN_EXTENDED_REG_WR);
+
+    writeb(orig_cmr, base + 0x1); /* 恢复模式寄存器 */
+    writeb(orig_cr, base + 0x0);  /* 恢复控制寄存器（旧实现漏了，停在复位态） */
+
+    return ret;
+}
+
+/* ---- 寄存器组描述 ----
+   can_extended 与 can 同基址，靠 CMR(bit7) 切视图，故用 GRP_ALT 标明模式寄存器。 */
+
+const diag_reg_group_t diag_grp_can = GRP("can", CAN_CHANNEL_MAX, can_base, can_standard_reg, CAN_STANDARD_REG_SIZE);
+
+const diag_reg_group_t diag_grp_can_extended = GRP_ALT("can_extended", CAN_CHANNEL_MAX, can_base, can_extended_reg,
+                                                       CAN_EXTENDED_REG_SIZE, "can", 0x1, 0x80, 0x80);

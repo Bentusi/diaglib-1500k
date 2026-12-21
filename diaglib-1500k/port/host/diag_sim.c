@@ -14,7 +14,7 @@
 #include <stdlib.h>
 
 #include "diaglib/diag_api.h"
-#include "diaglib/diag_port.h"
+#include "diaglib/diag_config.h"
 #include "diaglib/diag_io.h"
 #include "diaglib/peripheral_reg.h"
 #include "diaglib/conf_reg.h"
@@ -248,7 +248,7 @@ static void seed_primary(const diag_reg_group_t *grp, uint64_t base)
 
 void diag_sim_seed(void)
 {
-    const diag_reg_group_t *grp;
+    const diag_reg_group_t *const *grp;
     const conf_reg_item_t  *item;
     uint32_t                n = 0, i, j;
     uint64_t                ch, base;
@@ -262,31 +262,31 @@ void diag_sim_seed(void)
     /* 先铺主视图，再挂别名视图，顺序不能颠倒 */
     for (i = 0; i < n; i++)
     {
-        if (grp[ i ].alt_of != NULL)
+        if (grp[ i ]->alt_of != NULL)
         {
             continue;
         }
-        for (ch = 0; ch < grp[ i ].channels; ch++)
+        for (ch = 0; ch < grp[ i ]->channels; ch++)
         {
-            base = grp[ i ].base(ch);
+            base = grp[ i ]->base(ch);
             if (base != 0)
             {
-                seed_primary(&grp[ i ], base);
+                seed_primary(grp[ i ], base);
             }
         }
     }
     for (i = 0; i < n; i++)
     {
-        if (grp[ i ].alt_of == NULL)
+        if (grp[ i ]->alt_of == NULL)
         {
             continue;
         }
-        for (ch = 0; ch < grp[ i ].channels; ch++)
+        for (ch = 0; ch < grp[ i ]->channels; ch++)
         {
-            base = grp[ i ].base(ch);
+            base = grp[ i ]->base(ch);
             if (base != 0)
             {
-                seed_alt_view(&grp[ i ], base);
+                seed_alt_view(grp[ i ], base);
             }
         }
     }
