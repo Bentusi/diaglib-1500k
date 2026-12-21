@@ -1,0 +1,14 @@
+# 构建产物
+build/
+build-host/
+build-arm/
+*.o
+*.a
+*.d
+*.i
+*.s
+
+# 编辑器 / 系统
+.vscode/
+*.swp
+.DS_Store

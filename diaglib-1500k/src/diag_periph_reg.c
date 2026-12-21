@@ -1,0 +1,1447 @@
+/**************************************************************************************************
+ * Filename:   diag_periph_reg.c
+ * Purpose:    LS2K1500 外设寄存器描述表 + 寄存器级诊断实现。
+ * Source:     取自 MCI3R_AMC01/src/diag/peripheral_reg.c（表体逐条未改动），
+ *             执行逻辑按 diaglib-1500k 的阶段模型重写，见文件下半部分。
+ * Phase:      DIAG_PHASE_BOOT 允许模板写（写后必恢复）；DIAG_PHASE_RUN 只做 CYCLE_READ 比对。
+ **************************************************************************************************/
+
+#include "peripheral_reg.h"
+#include "errno_diag.h"
+#include "diag_io.h"
+#include "diag_internal.h"
+#include <stddef.h>
+
+#define DMA_CHANNEL_MAX      (1)
+#define BRIDGE_INT_CHANNEL   (1)
+#define CAN_CHANNEL_MAX      (6)
+#define SPI_CHANNEL_MAX      (4)
+#define UART_CHANNEL_MAX     (11) /* 与原 dev_diags 覆盖集一致（uart0~uart10） */
+#define I2C_CHANNEL_MAX      (4)
+#define PWM_CHANNEL_MAX      (6)
+#define GMAC_CHANNEL_MAX     (2)
+
+
+/* dma寄存器描述 */
+static reg_t dma_reg[] = {
+    {"version", 0x0000000000040010, 0x0000, 0x0000ffffffffffff, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"int_cfg", 0x0000000000000000, 0x0010, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"int_sts", 0x0000000000000000, 0x0014, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"rst", 0x0000000000000000, 0x0018, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"rng_base0", 0x0000000000000000, 0x0100, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"ptr0", 0x0000000000000000, 0x0108, 0x00000000ffff0000, 32, INIT_VALUE, 0},
+    {"overtime0", 0x0000000000000000, 0x010c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"ctrl0", 0x0000000000000000, 0x0110, 0x00000000fffffffe, 32, INIT_VALUE | READ_WRITE, 0},
+    {"rng_base1", 0x0000000000000000, 0x0120, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"ptr1", 0x0000000000000000, 0x0128, 0x00000000ffff0000, 32, INIT_VALUE, 0},
+    {"overtime1", 0x0000000000000000, 0x012c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"ctrl1", 0x0000000000000000, 0x0130, 0x00000000fffffffe, 32, INIT_VALUE | READ_WRITE, 0},
+    {"rng_base2", 0x0000000000000000, 0x0140, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"ptr2", 0x0000000000000000, 0x0148, 0x00000000ffff0000, 32, INIT_VALUE, 0},
+    {"overtime2", 0x0000000000000000, 0x014c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"ctrl2", 0x0000000000000000, 0x0150, 0x00000000fffffffe, 32, INIT_VALUE | READ_WRITE, 0},
+    {"rng_base3", 0x0000000000000000, 0x0160, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"ptr3", 0x0000000000000000, 0x0168, 0x00000000ffff0000, 32, INIT_VALUE, 0},
+    {"overtime3", 0x0000000000000000, 0x016c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"ctrl3", 0x0000000000000000, 0x0170, 0x00000000fffffffe, 32, INIT_VALUE | READ_WRITE, 0},
+};
+#define DMA_REG_SIZE (sizeof(dma_reg) / sizeof(dma_reg[ 0 ]))
+
+/* 桥中断控制器寄存器描述 */
+static reg_t bridge_int_ctrl_reg[] = {
+    {"int_apic_id", 0x003f000107000000, 0x0000, 0xffffffffffffffff, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"int_mask", 0xffffffffffffffff, 0x0020, 0xffffffffffffffff, 64, INIT_VALUE, 0},
+    {"msi_en", 0xffffffffffffffff, 0x0040, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"intedge", 0x0000000000000000, 0x0060, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"intclr", 0x0000000000000000, 0x0080, 0x0000000000000000, 64, NO_NEED_DIAG, 0},
+    {"soft_int", 0x0000000000000000, 0x00a0, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"auto_ctrl0", 0x0000000000000000, 0x00c0, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"auto_ctrl1", 0x0000000000000000, 0x00e0, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+
+    {"route_entry_0", 0x0101010101010101, 0x0100, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_8", 0x0101010101010101, 0x0108, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_16", 0x0101010101010101, 0x0110, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_24", 0x0101010101010101, 0x0118, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_32", 0x0101010101010101, 0x0120, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_40", 0x0101010101010101, 0x0128, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_48", 0x0101010101010101, 0x0130, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"route_entry_56", 0x0101010101010101, 0x0138, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+
+    {"msi_vector0", 0x0706050403020100, 0x0200, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector8", 0x0f0e0d0c0b0a0908, 0x0208, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector16", 0x1716151413121110, 0x0210, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector24", 0x1f1e1d1c1b1a1918, 0x0218, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector32", 0x2726252423222120, 0x0220, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector40", 0x2f2e2d2c2b2a2928, 0x0228, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector48", 0x3736353433323130, 0x0230, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+    {"msi_vector56", 0x3f3e3d3c3b3a3938, 0x0238, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+
+    {"intisr_0", 0x0000000000000000, 0x0300, 0xffffffffffffffff, 64, INIT_VALUE, 0},
+    {"intisr_1", 0x0000000000000000, 0x0320, 0xffffffffffffffff, 64, INIT_VALUE, 0},
+    {"intirr", 0x0000000200004020, 0x0380, 0xffffffffffffffff, 64, NO_NEED_DIAG, 0},
+    {"intisr", 0x0000000000000000, 0x03a0, 0xffffffffffffffff, 64, INIT_VALUE, 0},
+    {"int_polarity", 0x0000000000000000, 0x03e0, 0xffffffffffffffff, 64, INIT_VALUE | READ_WRITE, 0},
+};
+#define BRIDGE_INT_CTRL_REG_SIZE (sizeof(bridge_int_ctrl_reg) / sizeof(bridge_int_ctrl_reg[ 0 ]))
+
+/* node上的io中断寄存器描述
+ * CYCLE_READ 标中断路由 entry0~15：路由是上电一次性写定的映射，运行期被翻转就意味着
+ * 业务收不到中断，属于最该盯的静态配置。
+ * intisr/intenset/intenclr 是实时状态与写清入口，inten 可能被业务临时屏蔽，均不比对。 */
+static reg_t node_io_int_reg[] = {
+    {"intisr", 0x0, 0x1420, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0},               /* 中断状态寄存器 */
+    {"inten", 0x400, 0x1424, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0},              /* 中断使能状态寄存器 */
+    {"intenset", 0x0, 0x1428, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0},             /* 设置中断使能寄存器 */
+    {"intenclr", 0x0, 0x142C, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0},             /* 清除中断使能寄存器 */
+    {"intedge", 0x0, 0x1434, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0}, /* 触发方式寄存器 */
+
+    /* 处理器核专用中断状态寄存器 */
+    {"core0_intisr", 0x0, 0x1440, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0}, /* core0中断状态 */
+    {"core1_intisr", 0x0, 0x1448, 0x00000000FFFFFFFF, 32, INIT_VALUE, 0}, /* core1中断状态 */
+
+    /* 中断路由寄存器（entry0-entry15） */
+    {"entry0", 0x0, 0x1400, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO24/16/8/0中断路由 */
+    {"entry1", 0x0, 0x1401, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO25/17/9/1中断路由 */
+    {"entry2", 0x0, 0x1402, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO26/18/10/2中断路由 */
+    {"entry3", 0x0, 0x1403, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO27/19/11/3中断路由 */
+    {"entry4", 0x0, 0x1404, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO28/20/12/4中断路由 */
+    {"entry5", 0x0, 0x1405, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO29/21/13/5中断路由 */
+    {"entry6", 0x0, 0x1406, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO30/22/14/6中断路由 */
+    {"entry7", 0x0, 0x1407, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* GPIO31/23/15/7中断路由 */
+    {"entry8", 0x0, 0x1408, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* UART0/Timer0中断路由 */
+    {"entry9", 0x0, 0x1409, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},   /* UART1/Timer1中断路由 */
+    {"entry10", 0x41, 0x140A, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* UART2/Timer2中断路由 */
+    {"entry11", 0x0, 0x140B, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},  /* SPI0/SPI1中断路由 */
+    {"entry12", 0x0, 0x140C, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},  /* SPI2/SPI3中断路由 */
+    {"entry13", 0x0, 0x140D, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},  /* I2C0/I2C1中断路由 */
+    {"entry14", 0x0, 0x140E, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},  /* I2C2/I2C3中断路由 */
+    {"entry15", 0x0, 0x140F, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},  /* CAN0/CAN1中断路由 */
+};
+#define NODE_IO_INT_REG_SIZE (sizeof(node_io_int_reg) / sizeof(node_io_int_reg[ 0 ]))
+
+/* 扩展IO中断寄存器描述
+ * 本组刻意不标 CYCLE_READ：EXT_IOIen/Ibounce 是中断屏蔽与轮转开关，业务在开闭中断源时
+ * 会合法地改写它们，基线比对会把正常操作判成位翻转。该组因此只在上电阶段做写回自检。 */
+static reg_t ext_io_int_reg[] = {
+    /* 扩展IO中断使能寄存器 */
+    {"EXT_IOIen[63:0]", 0xffffffffffffffff, 0x1600, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIen[127:64]", 0xffffffffffffffff, 0x1608, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIen[191:128]", 0xffffffffffffffff, 0x1610, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIen[255:192]", 0xffffffffffffffff, 0x1618, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+
+    /* 扩展IO中断自动轮转使能寄存器 */
+    {"EXT_IOIbounce[63:0]", 0xffffffffffffffff, 0x1680, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIbounce[127:64]", 0xffffffffffffffff, 0x1688, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIbounce[191:128]", 0xffffffffffffffff, 0x1690, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIbounce[255:192]", 0xffffffffffffffff, 0x1698, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE, 0},
+
+    /* 扩展IO中断状态寄存器 */
+    {"EXT_IOIsr[63:0]", 0x0, 0x1700, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"EXT_IOIsr[127:64]", 0x0, 0x1708, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"EXT_IOIsr[191:128]", 0x0, 0x1710, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"EXT_IOIsr[255:192]", 0x0, 0x1718, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+
+    /* 各处理器核的扩展IO中断状态寄存器 */
+    {"CORE0_EXT_IOIsr[63:0]", 0x0, 0x1800, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE0_EXT_IOIsr[127:64]", 0x0, 0x1808, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE0_EXT_IOIsr[191:128]", 0x0, 0x1810, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE0_EXT_IOIsr[255:192]", 0x0, 0x1818, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE1_EXT_IOIsr[63:0]", 0x0, 0x1900, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE1_EXT_IOIsr[127:64]", 0x0, 0x1908, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE1_EXT_IOIsr[191:128]", 0x0, 0x1910, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+    {"CORE1_EXT_IOIsr[255:192]", 0x0, 0x1918, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
+
+    /* 中断引脚路由寄存器,手册默认值0，实际值8 */
+    {"EXT_IOImap0", 0x2, 0x14C0, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap1", 0x2, 0x14C1, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap2", 0x2, 0x14C2, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap3", 0x2, 0x14C3, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap4", 0x2, 0x14C4, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap5", 0x2, 0x14C5, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap6", 0x2, 0x14C6, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap7", 0x2, 0x14C7, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+
+    /* 扩展IO中断触发寄存器 */
+    {"EXT_IOI_send", 0x0, 0x1140, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+
+    /* 中断目标处理器核路由寄存器 */
+    {"EXT_IOImap_Core0", 0x1, 0x1C00, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap_Core1", 0x1, 0x1C01, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap_Core2", 0x1, 0x1C02, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap_Core254", 0x1, 0x1CFE, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOImap_Core255", 0x1, 0x1CFF, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0}};
+#define EXT_IO_INT_REG_SIZE (sizeof(ext_io_int_reg) / sizeof(ext_io_int_reg[ 0 ]))
+
+/* 交叉开关寄存器描述 */
+static reg_t cross_switch_reg[] = {
+    /* CORE0 地址窗口 BASE 寄存器 */
+    {"CORE0_WIN0_BASE", 0x0, 0x3FF02000, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN1_BASE", 0x0, 0x3FF02008, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN2_BASE", 0x0, 0x3FF02010, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN3_BASE", 0x0, 0x3FF02018, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN4_BASE", 0x0, 0x3FF02020, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN5_BASE", 0x0, 0x3FF02028, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN6_BASE", 0x0, 0x3FF02030, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN7_BASE", 0x0, 0x3FF02038, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* CORE0 地址窗口 MASK 寄存器 */
+    {"CORE0_WIN0_MASK", 0x0, 0x3FF02040, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN1_MASK", 0x0, 0x3FF02048, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN2_MASK", 0x0, 0x3FF02050, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN3_MASK", 0x0, 0x3FF02058, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN4_MASK", 0x0, 0x3FF02060, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN5_MASK", 0x0, 0x3FF02068, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN6_MASK", 0x0, 0x3FF02070, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN7_MASK", 0x0, 0x3FF02078, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* CORE0 地址窗口 MMAP 寄存器 */
+    {"CORE0_WIN0_MMAP", 0x0, 0x3FF02080, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN1_MMAP", 0x0, 0x3FF02088, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN2_MMAP", 0x0, 0x3FF02090, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN3_MMAP", 0x0, 0x3FF02098, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN4_MMAP", 0x0, 0x3FF020A0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN5_MMAP", 0x0, 0x3FF020A8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN6_MMAP", 0x0, 0x3FF020B0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE0_WIN7_MMAP", 0x0, 0x3FF020B8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* CORE1 地址窗口 BASE 寄存器 */
+    {"CORE1_WIN0_BASE", 0x0, 0x3FF02100, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN1_BASE", 0x0, 0x3FF02108, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN2_BASE", 0x0, 0x3FF02110, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN3_BASE", 0x0, 0x3FF02118, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN4_BASE", 0x0, 0x3FF02120, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN5_BASE", 0x0, 0x3FF02128, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN6_BASE", 0x0, 0x3FF02130, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN7_BASE", 0x0, 0x3FF02138, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* CORE1 地址窗口 MASK 寄存器 */
+    {"CORE1_WIN0_MASK", 0x0, 0x3FF02140, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN1_MASK", 0x0, 0x3FF02148, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN2_MASK", 0x0, 0x3FF02150, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN3_MASK", 0x0, 0x3FF02158, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN4_MASK", 0x0, 0x3FF02160, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN5_MASK", 0x0, 0x3FF02168, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN6_MASK", 0x0, 0x3FF02170, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN7_MASK", 0x0, 0x3FF02178, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* CORE1 地址窗口 MMAP 寄存器 */
+    {"CORE1_WIN0_MMAP", 0x0, 0x3FF02180, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN1_MMAP", 0x0, 0x3FF02188, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN2_MMAP", 0x0, 0x3FF02190, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN3_MMAP", 0x0, 0x3FF02198, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN4_MMAP", 0x0, 0x3FF021A0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN5_MMAP", 0x0, 0x3FF021A8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN6_MMAP", 0x0, 0x3FF021B0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CORE1_WIN7_MMAP", 0x0, 0x3FF021B8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* SCACHE0 地址窗口 BASE 寄存器 */
+    {"SCACHE0_WIN0_BASE", 0x0, 0x3FF02200, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN1_BASE", 0x0, 0x3FF02208, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN2_BASE", 0x0, 0x3FF02210, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN3_BASE", 0x0, 0x3FF02218, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN4_BASE", 0x0, 0x3FF02220, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN5_BASE", 0x0, 0x3FF02228, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN6_BASE", 0x0, 0x3FF02230, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN7_BASE", 0x0, 0x3FF02238, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* SCACHE0 地址窗口 MASK 寄存器 */
+    {"SCACHE0_WIN0_MASK", 0x0, 0x3FF02240, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN1_MASK", 0x0, 0x3FF02248, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN2_MASK", 0x0, 0x3FF02250, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN3_MASK", 0x0, 0x3FF02258, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN4_MASK", 0x0, 0x3FF02260, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN5_MASK", 0x0, 0x3FF02268, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN6_MASK", 0x0, 0x3FF02270, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN7_MASK", 0x0, 0x3FF02278, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+
+    /* SCACHE0 地址窗口 MMAP 寄存器 */
+    {"SCACHE0_WIN0_MMAP", 0x0, 0x3FF02280, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN1_MMAP", 0x0, 0x3FF02288, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN2_MMAP", 0x0, 0x3FF02290, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN3_MMAP", 0x0, 0x3FF02298, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN4_MMAP", 0x0, 0x3FF022A0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN5_MMAP", 0x0, 0x3FF022A8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN6_MMAP", 0x0, 0x3FF022B0, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SCACHE0_WIN7_MMAP", 0x0, 0x3FF022B8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}};
+#define CROSS_SWITCH_REG_SIZE (sizeof(cross_switch_reg) / sizeof(cross_switch_reg[ 0 ]))
+
+/* can寄存器描述
+ * CYCLE_READ 项：控制 cr（掩码已排除 bit0 复位位）、验收码 acr、波特率 btr0/btr1，
+ * 均为初始化写入后运行期固定的配置；sr/ir 随总线状态实时变化，不比对。 */
+static reg_t can_standard_reg[] = {
+    {"cr", 0x01, 0x000, 0x000000000000000e, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* 7 - 4 bit位保留? */
+    {"cmr", 0x00, 0x001, 0x000000000000009f, 8, NO_NEED_DIAG, 0},
+    {"sr", 0x3c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ir", 0x00, 0x003, 0x000000000000001f, 8, INIT_VALUE, 0},
+    {"acr", 0x00, 0x004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"amr", 0x00, 0x005, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"btr0", 0x00, 0x006, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"btr1", 0x00, 0x007, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"ocr", 0x00, 0x008, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+};
+#define CAN_STANDARD_REG_SIZE (sizeof(can_standard_reg) / sizeof(can_standard_reg[ 0 ]))
+
+/* can扩展寄存器描述
+ * 同 uart_clk：本组是扩展模式的别名视图，基线快照按普通偏移直读、不切模式，
+ * 因此整组不标 CYCLE_READ（扩展模式本身由 BOOT 阶段的 diag_can_reg 切换并还原）。 */
+static reg_t can_extended_reg[] = {
+    {"ext_mod", 0x05, 0x000, 0x00000000000000d0, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_cmr", 0x00, 0x001, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"ext_sr", 0x0c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ext_ir", 0x00, 0x003, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"ext_ier", 0x00, 0x004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_btr0", 0x00, 0x006, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_btr1", 0x00, 0x007, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_ocr", 0x00, 0x008, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"ext_arbitrat", 0x00, 0x00b, 0x000000000000001f, 8, INIT_VALUE, 0},
+    {"ext_emlr", 0x60, 0x00d, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_rxerr", 0x00, 0x00e, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_txerr", 0x00, 0x00f, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_rmcr", 0x00, 0x01d, 0x00000000000000ff, 8, INIT_VALUE, 0},
+};
+#define CAN_EXTENDED_REG_SIZE (sizeof(can_extended_reg) / sizeof(can_extended_reg[ 0 ]))
+
+/* node上的gpio寄存器描述
+ * CYCLE_READ 项：方向 oen、功能复用 func_en、中断极性/使能 —— 静态配置。
+ * o（输出锁存）与 i（引脚采样）随业务与外部电平变化，不做基线比对。 */
+static reg_t node_gpio_reg[] = {
+    {"node_gpio_oen", 0xfffffff7, 0x0500, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"node_gpio_func_en", 0x00000000, 0x0504, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"node_gpio_o", 0x00000000, 0x0508, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"node_gpio_i", 0x00000000, 0x050c, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"node_gpio_int_pol", 0x00000000, 0x0510, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"node_gpio_int_en", 0x00000000, 0x0514, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+};
+#define NODE_GPIO_REG_SIZE (sizeof(node_gpio_reg) / sizeof(node_gpio_reg[ 0 ]))
+
+/* 南桥上的gpio寄存器描述
+ * CYCLE_READ 只标方向 oen0~7 与中断使能 int_en0~7（共 16 条，纯静态配置）。
+ * o/i 是电平锁存与引脚采样，int_pol/int_edge 若业务不重配可自行放开，
+ * int_clr/int_sts 为写清除与实时状态，均不比对。 */
+static reg_t southbridge_gpio_reg[] = {
+    {"southbridge_gpio_oen0", 0x000000f0, 0x0000, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen1", 0x000000ff, 0x0001, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen2", 0x000000ff, 0x0002, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen3", 0x000000ff, 0x0003, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen4", 0x000000ff, 0x0004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen5", 0x000000ff, 0x0005, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen6", 0x000000ff, 0x0006, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_oen7", 0x000000ff, 0x0007, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_o0", 0x0000000f, 0x0010, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o1", 0x00000000, 0x0011, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o2", 0x00000000, 0x0012, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o3", 0x00000000, 0x0013, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o4", 0x00000000, 0x0014, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o5", 0x00000000, 0x0015, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o6", 0x00000000, 0x0016, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_o7", 0x00000000, 0x0017, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_i0", 0x0000000f, 0x0020, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i1", 0x00000000, 0x0021, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i2", 0x00000000, 0x0022, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i3", 0x00000007, 0x0023, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i4", 0x00000000, 0x0024, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i5", 0x00000000, 0x0025, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i6", 0x00000000, 0x0026, 0x00000000000000ff & ~(0x1), 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i7", 0x00000000, 0x0027, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_int_en0", 0x00000000, 0x0030, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en1", 0x00000000, 0x0031, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en2", 0x00000000, 0x0032, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en3", 0x00000000, 0x0033, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en4", 0x00000000, 0x0034, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en5", 0x00000000, 0x0035, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en6", 0x00000000, 0x0036, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_en7", 0x00000000, 0x0037, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"southbridge_gpio_int_pol0", 0x000000ff, 0x0040, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol1", 0x000000ff, 0x0041, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol2", 0x000000ff, 0x0042, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol3", 0x000000ff, 0x0043, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol4", 0x000000ff, 0x0044, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol5", 0x000000ff, 0x0045, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol6", 0x000000ff, 0x0046, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol7", 0x000000ff, 0x0047, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge0", 0x00000000, 0x0050, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge1", 0x00000000, 0x0051, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge2", 0x00000000, 0x0052, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge3", 0x00000000, 0x0053, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge4", 0x00000000, 0x0054, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge5", 0x00000000, 0x0055, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge6", 0x00000000, 0x0056, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_edge7", 0x00000000, 0x0057, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_clr0", 0x00000000, 0x0060, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr1", 0x00000000, 0x0061, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr2", 0x00000000, 0x0062, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr3", 0x00000000, 0x0063, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr4", 0x00000000, 0x0064, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr5", 0x00000000, 0x0065, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr6", 0x00000000, 0x0066, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_clr7", 0x00000000, 0x0067, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts0", 0x00000000, 0x0070, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts1", 0x00000000, 0x0071, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts2", 0x00000000, 0x0072, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts3", 0x00000000, 0x0073, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts4", 0x00000000, 0x0074, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts5", 0x00000000, 0x0075, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts6", 0x00000000, 0x0076, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_int_sts7", 0x00000000, 0x0077, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+};
+#define SOUTHBRIDGE_GPIO_REG_SIZE (sizeof(southbridge_gpio_reg) / sizeof(southbridge_gpio_reg[ 0 ]))
+
+/* des寄存器描述
+ * 不标 CYCLE_READ：密钥与数据寄存器按任务换填，基线无法固定（属 BOOT 阶段写回自检范围）。 */
+static reg_t des_reg[] = {
+    /* DES 寄存器 */
+    {"des_key0_low", 0x01010101, 0x000, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_key0_high", 0x01010101, 0x004, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_key1_low", 0x01010101, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_key1_high", 0x01010101, 0x00c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_key2_low", 0x01010101, 0x010, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_key2_high", 0x01010101, 0x014, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_data_low", 0x0, 0x018, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"des_data_high", 0x0, 0x01c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"des_command", 0x0, 0x020, 0x00000000ffffff07, 32, INIT_VALUE | READ_WRITE, 0},
+};
+#define DES_REG_SIZE (sizeof(des_reg) / sizeof(des_reg[ 0 ]))
+
+/* aes寄存器描述（不标 CYCLE_READ 的理由同 des） */
+static reg_t aes_reg[] = {
+    /* AES 寄存器 */
+    {"aes_key0", 0x0, 0x000, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key1", 0x0, 0x004, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key2", 0x0, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key3", 0x0, 0x00c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key4", 0x0, 0x010, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key5", 0x0, 0x014, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key6", 0x0, 0x018, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_key7", 0x0, 0x01c, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_data0", 0x0, 0x020, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"aes_data1", 0x0, 0x024, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"aes_data2", 0x0, 0x028, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"aes_data3", 0x0, 0x02c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"aes_ctr_init", 0x0, 0x030, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"aes_command", 0x0, 0x034, 0x00000000ffffff07, 32, INIT_VALUE | READ_WRITE, 0},
+};
+#define AES_REG_SIZE (sizeof(aes_reg) / sizeof(aes_reg[ 0 ]))
+
+/* pcie寄存器描述
+ * 只标配置空间里出厂即固定的只读标识（VID/DID）做基线：其余头寄存器
+ * （命令/ BAR/中断路由）可能被 BIOS 或业务重配，标了会把正常重配误报为位翻转。 */
+static reg_t pcie_config_reg[] = {
+    {"VID", 0x0000000000000014, 0x00, 0x000000000000FFFF, 16, INIT_VALUE | CYCLE_READ, 0},
+    {"DID", 0x0000000000007A79, 0x02, 0x000000000000FFFF, 16, INIT_VALUE | CYCLE_READ, 0},
+    {"PCICMD", 0x0000000000000147, 0x04, 0x000000000000FFFF, 16, INIT_VALUE, 0},
+    {"PCISTS", 0x0000000000000010, 0x06, 0x000000000000FFFF, 16, NO_NEED_DIAG, 0},
+    {"RID", 0x0000000000000000, 0x08, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"PI", 0x0000000000000000, 0x09, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"SCC", 0x0000000000000004, 0x0A, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"BCC", 0x0000000000000006, 0x0B, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"CLS", 0x0000000000000008, 0x0C, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"PLT", 0x0000000000000000, 0x0D, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"HEADTYP", 0x0000000000000001, 0x0E, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"CNL_BAR", 0x000000004165d004, 0x10, 0x00000000FFFFF004, 64, INIT_VALUE | READ_WRITE, 0},
+    {"PBNUM", 0x0000000000000000, 0x18, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"SBNUM", 0x0000000000000001, 0x19, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"SuBNUM", 0x0000000000000001, 0x1A, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"SLT", 0x0000000000000000, 0x1B, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"IOBASE", 0x0000000000000041, 0x1C, 0x00000000000000F1, 8, INIT_VALUE | READ_WRITE, 0},
+    {"IOLMT", 0x0000000000000041, 0x1D, 0x00000000000000F1, 8, INIT_VALUE | READ_WRITE, 0},
+    {"SSTS", 0x0000000000000000, 0x1E, 0x000000000000FFFF, 16, NO_NEED_DIAG, 0},
+    {"MBASE", 0x0000000000004140, 0x20, 0x000000000000FFF0, 16, INIT_VALUE | READ_WRITE, 0},
+    {"MLMT", 0x0000000000004140, 0x22, 0x000000000000FFF0, 16, INIT_VALUE | READ_WRITE, 0},
+    {"PMBASE", 0x0000000000004141, 0x24, 0x000000000000FFF1, 16, INIT_VALUE | READ_WRITE, 0},
+    {"PMLMT", 0x0000000000004141, 0x26, 0x000000000000FFF1, 16, INIT_VALUE | READ_WRITE, 0},
+    {"PMBU32", 0x0000000000000000, 0x28, 0x000000000000FFFF, 16, INIT_VALUE | READ_WRITE, 0},
+    {"PMLU32", 0x0000000000000000, 0x2C, 0x000000000000FFFF, 16, INIT_VALUE | READ_WRITE, 0},
+    {"IOBU", 0x0000000000000002, 0x30, 0x000000000000FFFF, 16, INIT_VALUE | READ_WRITE, 0},
+    {"IOLMTU", 0x0000000000000002, 0x32, 0x000000000000FFFF, 16, INIT_VALUE | READ_WRITE, 0},
+    {"CAPP", 0x0000000000000040, 0x34, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"INT_LN", 0x0000000000000000, 0x3C, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"INT_PN", 0x0000000000000001, 0x3D, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"BCTRL", 0x0000000000000000, 0x3E, 0x000000000000FFFF, 16, INIT_VALUE, 0}};
+#define PCIE_CONFIG_REG_SIZE (sizeof(pcie_config_reg) / sizeof(pcie_config_reg[ 0 ]))
+
+/* pcie端口配置寄存器描述
+ * 同样不标 CYCLE_READ：端口控制/地址译码寄存器在链路重训练或资源重分配时会被重写，
+ * 没有稳定的运行期基线可比。 */
+static reg_t pcie_port_config_reg[] = {
+    /* PCIe端口控制寄存器 0 */
+    {"PCIE_PORT_CTRL0", 0x00000000e8ff004c, 0x00, 0x0000000007FFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* PCIe端口控制寄存器 1 */
+    {"PCIE_PORT_CTRL1", 0x0000000000000000, 0x04, 0x000000000000001F, 32, INIT_VALUE, 0},
+
+    /* PCIe端口状态寄存器 0 */
+    {"PCIE_PORT_STS0", 0x00000000000002CF, 0x08, 0x000000007FFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* PCIe端口状态寄存器 1 */
+    {"PCIE_PORT_STS1", 0x0000000001000000, 0x0C, 0x000000003FFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* 用户定义消息ID寄存器 */
+    {"USER_MSG_ID", 0x0000000000007FFF, 0x10, 0x0000000000030000, 32, INIT_VALUE, 0},
+
+    /* 流控观察寄存器 0 */
+    {"PCIE_FLOW_CTRL0", 0x0000000000000000, 0x14, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* PCIe端口中断状态寄存器 */
+    {"PCIE_PORT_INT_STS", 0x0000000001000000, 0x18, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* PCIe端口中断清除寄存器 */
+    {"PCIE_PORT_INT_CLR", 0x0000000001000000, 0x1c, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* PCIe端口中断掩码寄存器 */
+    {"PCIE_PORT_INT_MASK", 0x000000002bffffff, 0x20, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* PCIe端口控制寄存器 2 */
+    {"PCIE_PORT_CTRL2", 0x0000000000000000, 0x24, 0x000000000000000F, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* PCIe端口控制和状态寄存器 */
+    {"PCIE_PORT_CSR", 0x000000000b000000, 0x28, 0x000000000001FFFF, 32, INIT_VALUE, 0},
+
+    /* 用户定制消息发送寄存器 0 */
+    {"USER_MSG_SEND0", 0x0000000000000000, 0x38, 0x0000000000FFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 用户定制消息发送寄存器 1 */
+    {"USER_MSG_SEND1", 0x0000000000000000, 0x3c, 0x0000000000FFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 用户定制消息发送寄存器 2 */
+    {"USER_MSG_SEND2", 0x0000000000000000, 0x40, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 用户定制消息发送寄存器 3 */
+    {"USER_MSG_SEND3", 0x0000000000000000, 0x44, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 流控观察寄存器 1 */
+    {"PCIE_FLOW_CTRL1", 0x0000000000000000, 0x48, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* MSI消息发送寄存器 */
+    {"MSI_MSG_SNED", 0x0000000000000000, 0x5c, 0x0000000000000FFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 地址译码掩码寄存器 0 */
+    {"ADDR_CONV_MASK0", 0x0000000000000000, 0x68, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 地址译码掩码寄存器 1 */
+    {"ADDR_CONV_MASK1", 0x0000000000000000, 0x6c, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 地址译码转换寄存器 0 */
+    {"ADDR_CONV0", 0x0000000000000000, 0x70, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 地址译码转换寄存器 1 */
+    {"ADDR_CONV1", 0x0000000000000000, 0x74, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* 用户定义消息数据负载读取端口 0 */
+    {"USER_MSG_DATA0", 0x0000000000000000, 0x78, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* 用户定义消息数据负载读取端口 1 */
+    {"USER_MSG_DATA1", 0x0000000000000000, 0x7C, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
+
+    /* EP模式地址译码掩码寄存器 0 */
+    {"EP_ADDR_MASK0", 0x0000000000000000, 0x80, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* EP模式地址译码掩码寄存器 1 */
+    {"EP_ADDR_MASK1", 0x0000000000000000, 0x84, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* EP模式地址译码转换地址寄存器 0 */
+    {"EP_ADDR_CONV0", 0x0000000000000000, 0x88, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+
+    /* EP模式地址译码转换地址寄存器 1 */
+    {"EP_ADDR_CONV1", 0x0000000000000000, 0x8C, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
+};
+#define PCIE_PORT_CONFIG_REG_SIZE (sizeof(pcie_port_config_reg) / sizeof(pcie_port_config_reg[ 0 ]))
+
+/* spi寄存器描述
+ * CYCLE_READ 只标"上电配好、运行期不再改"的控制/时序类寄存器：
+ *   SPCR 的 SPIE(bit5) 与 SPSR 的忙标志都不在掩码内或整条不标，
+ *   CTRL/CMD/BUF 在每次传输中都会变，属易失项，不做基线比对。 */
+static reg_t spi_reg[] = {
+    {"SPCR", 0x0000000000000010, 0x00, 0x00000000000000DF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SPSR", 0x0000000000000005, 0x01, 0x000000000000000F, 8, INIT_VALUE | READ_ONLY, 0},
+    {"Tx/RxFIFO", 0x0000000000000000, 0x02, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"SPER", 0x0000000000000000, 0x03, 0x00000000000000C7, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SFC_PARAM", 0x0000000000000027, 0x04, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SFC_SOFTCS", 0x0000000000000000, 0x05, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"SFC_TIMING", 0x0000000000000003, 0x06, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CTRL", 0x0000000000000000, 0x08, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"CMD", 0x0000000000000000, 0x09, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"BUF0", 0x0000000000000000, 0x0A, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"BUF1", 0x0000000000000000, 0x0B, 0x00000000000000FF, 8, INIT_VALUE, 0},
+    {"TIMER0", 0x0000000000000000, 0x0C, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"TIMER1", 0x0000000000000000, 0x0D, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"TIMER2", 0x0000000000000000, 0x0E, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}};
+#define SPI_REG_SIZE (sizeof(spi_reg) / sizeof(spi_reg[ 0 ]))
+
+/* uart寄存器描述
+ * CYCLE_READ 项的口径：这些是初始化写入后运行期不再改动的模式/流控位。
+ *   IER 只在 DLAB=0 视图下有效，掩码 0x0F 已排除高 4 位；
+ *   LCR 掩码 0x7F 天然排除 bit7 DLAB，业务重配波特率（置 DLAB）期间会短暂失配，
+ *   因此约定：运行期波特率不得重配（需重配时由业务暂停该时间片）。
+ *   IIR/LSR/MSR/DAT/RFC/TFC 随收发实时变化，不做基线比对。 */
+static reg_t uart_reg[] = {
+    {"DAT", 0x0000000000000000, 0x000, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"IER", 0x0000000000000000, 0x001, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"IIR", 0x00000000000000C1, 0x002, 0x000000000000000F, 8, NO_NEED_DIAG, 0},
+    {"FCR", 0x00000000000000C0, 0x002, 0x00000000000000FE, 8, INIT_VALUE, 0},
+    {"LCR", 0x0000000000000003, 0x003, 0x000000000000007F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"MCR", 0x0000000000000000, 0x004, 0x00000000000000EF, 8, CYCLE_READ, 0},
+    {"LSR", 0x0000000000000000, 0x005, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"MSR", 0x0000000000000000, 0x006, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"RFC", 0x0000000000000000, 0x100, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"TFC", 0x0000000000000000, 0x104, 0x00000000000000FF, 8, NO_NEED_DIAG, 0}};
+#define UART_REG_SIZE (sizeof(uart_reg) / sizeof(uart_reg[ 0 ]))
+
+/* uart时钟寄存器描述
+ * 本组是 DLAB=1 别名视图（见 g_reg_groups 的 GRP_ALT），而基线快照按普通偏移直读、
+ * 不做模式切换，故整组不标 CYCLE_READ：否则读到的是 DAT/IER 等别名内容，
+ * 运行期比对必然误报。分频值改由 BOOT 阶段的写回自检覆盖。 */
+static reg_t uart_clk_reg[] = {
+    {"DLL1", 0x0000000000000000, 0x00, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"DLL2", 0x0000000000000000, 0x01, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+    {"DLL3", 0x0000000000000000, 0x02, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE, 0},
+};
+#define UART_CLK_REG_SIZE (sizeof(uart_clk_reg) / sizeof(uart_clk_reg[ 0 ]))
+
+/* sdio寄存器描述
+ * CYCLE_READ 项：控制器总开关 sdi_con、分频 sdi_pre、中断使能、块大小与 DLL/延迟链配置，
+ * 这些在介质初始化后固定；cmd_arg/cmd_con/rsp 寄存器/dat 通道/fifo_sta/int_mask 随每次命令变化，不比对。 */
+static reg_t sdio_reg[] = {
+    {"sdi_con", 0x00000002, 0x000, 0x0000000000000001, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"sdi_pre", 0x80000002, 0x004, 0x00000000800003ff & ~(0x3ff), 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"sdi_cmd_arg", 0x00000000, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"sdi_cmd_con", 0x00000000, 0x00c, 0x000000000007f7ff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"sdi_cmd_sta", 0x000000ff, 0x010, 0x0000000000007fff, 32, NO_NEED_DIAG, 0},
+    {"sdi_rsp0", 0x00000000, 0x014, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"sdi_rsp1", 0x00000000, 0x018, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"sdi_rsp2", 0x00000000, 0x01c, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"sdi_rsp3", 0x00000000, 0x020, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"sdi_dtimer", 0x00000000, 0x024, 0x000000000fffffff, 32, NO_NEED_DIAG, 0},
+    {"sdi_bsize", 0x00000000, 0x028, 0x0000000000000fff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"sdi_dat_con", 0x00000000, 0x02c, 0x00000000001fcfff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"sdi_dat_cnt", 0x00000000, 0x030, 0x0000000000ffffff, 32, INIT_VALUE, 0},
+    {"sdi_dat_sta", 0x00000800, 0x034, 0x000000000001fffc, 32, INIT_VALUE, 0},
+    {"sdi_fifo_sta", 0x00000480, 0x038, 0x0000000000000fff, 32, INIT_VALUE, 0},
+    {"sdi_int_mask", 0x00000000, 0x03c, 0x00000000000003ff, 32, NO_NEED_DIAG, 0},
+    {"sdi_dat", 0x00000000, 0x040, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"sdi_int_en", 0x00000000, 0x064, 0x00000000000003ff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"dll_master_val", 0x00000000, 0x0f0, 0x00000000000001ff, 32, INIT_VALUE, 0},
+    {"dll_con", 0x00000000, 0x0f4, 0x0000000003ffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"param_delay", 0x00000000, 0x0f8, 0x000000000000ffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"sdio_emmc_sel", 0x00000000, 0x0fc, 0x0000000000000003, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+};
+#define SDIO_REG_SIZE (sizeof(sdio_reg) / sizeof(sdio_reg[ 0 ]))
+
+/* emmc寄存器描述（CYCLE_READ 口径与 sdio 一致） */
+static reg_t emmc_reg[] = {
+    {"emmc_con", 0x00000002, 0x000, 0x0000000000000001, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"emmc_pre", 0x80000002, 0x004, 0x00000000800003ff & ~(0x3ff), 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"emmc_cmd_arg", 0x00000000, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"emmc_cmd_con", 0x00000000, 0x00c, 0x000000000007f7ff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"emmc_cmd_sta", 0x000000ff, 0x010, 0x0000000000007fff, 32, NO_NEED_DIAG, 0},
+    {"emmc_rsp0", 0x00000000, 0x014, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"emmc_rsp1", 0x00000000, 0x018, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"emmc_rsp2", 0x00000000, 0x01c, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"emmc_rsp3", 0x00000000, 0x020, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"emmc_dtimer", 0x00000000, 0x024, 0x000000000fffffff, 32, NO_NEED_DIAG, 0},
+    {"emmc_bsize", 0x00000000, 0x028, 0x0000000000000fff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"emmc_dat_con", 0x00000000, 0x02c, 0x00000000001fcfff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"emmc_dat_cnt", 0x00000000, 0x030, 0x0000000000ffffff, 32, INIT_VALUE, 0},
+    {"emmc_dat_sta", 0x00000800, 0x034, 0x000000000001fffc, 32, INIT_VALUE, 0},
+    {"emmc_fifo_sta", 0x00000480, 0x038, 0x0000000000000fff, 32, INIT_VALUE, 0},
+    {"emmc_int_mask", 0x00000000, 0x03c, 0x00000000000003ff, 32, NO_NEED_DIAG, 0},
+    {"emmc_dat", 0x00000000, 0x040, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"emmc_int_en", 0x00000000, 0x064, 0x00000000000003ff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"dll_master_val", 0x00000000, 0x0f0, 0x00000000000001ff, 32, INIT_VALUE, 0},
+    {"dll_con", 0x00000000, 0x0f4, 0x0000000003ffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"param_delay", 0x00000000, 0x0f8, 0x000000000000ffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"sdio_emmc_sel", 0x00000000, 0x0fc, 0x0000000000000003, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+};
+#define EMMC_REG_SIZE (sizeof(emmc_reg) / sizeof(emmc_reg[ 0 ]))
+
+/* hpet寄存器描述
+ * CYCLE_READ 项：general_cap_id 是只读能力/版本号（最硬的基线），
+ * general_config 与 timer*_config 为初始化后固定的配置位；
+ * main_counter 与 comparator 持续计数/被业务装载，整条不比对，
+ * general_int_sts 为实时中断状态。 */
+static reg_t hpet_reg[] = {
+    {"general_cap_id", 0x0000000000142203, 0x0000, 0xffffffffffff3fff, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"general_config", 0x0000000000000000, 0x0010, 0x0000000000000001, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"general_int_sts", 0x0000000000000000, 0x0020, 0x0000000000000007, 64, NO_NEED_DIAG, 0},
+    {"main_counter", 0x0000000000000000, 0x00F0, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer0_config", 0x0000000000000010, 0x0100, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"timer0_comparator", 0x0000000000000000, 0x0108, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer1_config", 0x0000000000000000, 0x0120, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"timer1_comparator", 0x0000000000000000, 0x0128, 0x00000000ffffffff, 64, READ_WRITE, 0},
+    {"timer2_config", 0x0000000000000000, 0x0140, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},
+    {"timer2_comparator", 0x0000000000000000, 0x0148, 0x00000000ffffffff, 64, READ_WRITE, 0},
+};
+#define HPET_REG_SIZE (sizeof(hpet_reg) / sizeof(hpet_reg[ 0 ]))
+
+/* I2C寄存器描述
+ * CYCLE_READ 项：分频预置 PRERlo/PRERhi、控制 CTR、从机地址 SLV_CTRL —— 初始化后固定。
+ * TXR/RXR/CR/SR 在每次传输中变化（且 0x03、0x04 是读写别名偏移），不做基线比对。 */
+static reg_t i2c_reg[] = {
+    {"PRERlo", 0x00000000000000ff, 0x00, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"PRERhi", 0x00000000000000ff, 0x01, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CTR", 0x0000000000000020, 0x02, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"TXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"RXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"CR", 0x0000000000000000, 0x04, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"SR", 0x0000000000000000, 0x04, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
+    {"SLV_CTRL", 0x0000000000000000, 0x07, 0x00000000000000FF, 8, CYCLE_READ, 0}};
+#define I2C_REG_SIZE (sizeof(i2c_reg) / sizeof(i2c_reg[ 0 ]))
+
+/* pwm寄存器描述
+ * CYCLE_READ 只标 ctrl（使能与分频配置）：low_buffer/full_buffer 是周期与占空比较值，
+ * 业务调整波形时会变；若某板卡确认运行期不改波形，可再放开这两条。 */
+static reg_t pwm_reg[] = {
+    {"low_buffer", 0x00000000, 0x0004, 0x00000000ffffffff, 32, READ_WRITE, 0},
+    {"full_buffer", 0x00000000, 0x0008, 0x00000000ffffffff, 32, READ_WRITE, 0},
+    {"ctrl", 0x00000000, 0x000c, 0x00000000000007f9, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+};
+#define PWM_REG_SIZE (sizeof(pwm_reg) / sizeof(pwm_reg[ 0 ]))
+
+/* gmac寄存器描述
+ * CYCLE_READ 项：gmac_version（只读版本号，最硬的基线）、DMA 总线模式、MAC 配置与
+ * 帧过滤、流控、中断掩码、本机 MAC 地址低/高字——链路建好后运行期不再改。
+ * 收发描述符指针、状态、时间戳与自清位随流量变化，均不比对。 */
+static reg_t gmac_reg[] = {
+    /* DMA 控制寄存器 */
+    {"dma_bus_mode", 0x0000000000000000, 0x1000, 0x00000000007e00fe, 32, READ_WRITE | CYCLE_READ, 0},
+    {"dma_tx_poll_demand", 0x0000000000000000, 0x1004, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_rx_poll_demand", 0x0000000000000000, 0x1008, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_rx_desc_list", 0x0000000000000000, 0x100c, 0x00000000fffffff0, 32, READ_WRITE, 0},
+    {"dma_tx_desc_list", 0x0000000000000000, 0x1010, 0x00000000fffffff0, 32, READ_WRITE, 0},
+    {"dma_status", 0x0000000000000000, 0x1014, 0x000000000ff7ffff, 32, NO_NEED_DIAG, 0},
+    {"dma_op_mode", 0x0000000000000000, 0x1018, 0x0000000007f1ffde, 32, READ_WRITE, 0},
+    {"dma_int_enable", 0x0000000000000000, 0x101c, 0x000000000001e7ff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"dma_missed_frame", 0x0000000000000000, 0x1020, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_rx_int_watchdog", 0x0000000000000000, 0x1024, 0x00000000000000ff, 32, NO_NEED_DIAG, 0},
+    {"dma_axi_bus_mode", 0x0000000000110001, 0x1028, 0x00000000c07710ff, 32, NO_NEED_DIAG, 0},
+    {"dma_axi_status", 0x0000000000000000, 0x102c, 0x000000000fffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_cur_tx_desc", 0x0000000000000000, 0x1048, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_cur_rx_desc", 0x0000000000000000, 0x104c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_cur_tx_buffer", 0x0000000000000000, 0x1050, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"dma_cur_rx_buffer", 0x0000000000000000, 0x1054, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+
+    /* GMAC 控制寄存器 */
+    {"gmac_config", 0x0000000000000000, 0x0000, 0x0000000003fffefc, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"gmac_frame_filter", 0x0000000000000000, 0x0004, 0x00000000800007ff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"gmac_hash_table_high", 0x0000000000000000, 0x0008, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_hash_table_low", 0x0000000000000000, 0x000c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_gmii_addr", 0x0000000000000000, 0x0010, 0x000000000000ffde, 32, INIT_VALUE | READ_WRITE, 0},
+    {"gmac_gmii_data", 0x0000000000000000, 0x0014, 0x000000000000ffff, 32, READ_WRITE, 0},
+    {"gmac_flow_ctrl", 0x0000000000000000, 0x0018, 0x00000000ffff00bf, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"gmac_vlan_tag", 0x0000000000000000, 0x001c, 0x000000000000ffff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"gmac_version", 0x000000000000d137, 0x0020, 0x00000000000000ff, 16, INIT_VALUE | CYCLE_READ, 0},
+    {"gmac_int_status", 0x0000000000000000, 0x0038, 0x000000000000ffff, 16, NO_NEED_DIAG, 0},
+    {"gmac_int_mask", 0x0000000000000000, 0x003c, 0x000000000000020f, 16, INIT_VALUE | CYCLE_READ, 0},
+    {"gmac_mac_addr0_high", 0x0000000000000000, 0x0040, 0x000000000000ffff, 32, READ_WRITE | CYCLE_READ, 0},
+    {"gmac_mac_addr0_low", 0x0000000000000000, 0x0044, 0x00000000ffffffff, 32, READ_WRITE | CYCLE_READ, 0},
+    {"gmac_mac_addr1_high", 0x0000000000000000, 0x0048, 0x00000000ff00ffff, 32, READ_WRITE, 0},
+    {"gmac_mac_addr1_low", 0x0000000000000000, 0x004c, 0x00000000ffffffff, 32, READ_WRITE, 0},
+    {"gmac_an_ctrl", 0x0000000000000000, 0x00c0, 0x0000000000035100, 16, INIT_VALUE, 0},
+    {"gmac_an_status", 0x0000000000000000, 0x00c4, 0x000000000000ffff, 16, NO_NEED_DIAG, 0},
+    {"gmac_an_advertise", 0x0000000000000000, 0x00c8, 0x00000000000081e0, 32, INIT_VALUE, 0},
+    {"gmac_an_link_PA", 0x0000000000000000, 0x00cc, 0x000000000000b180, 32, INIT_VALUE, 0},
+    {"gmac_an_expansion", 0x0000000000000000, 0x00d0, 0x000000000000b180, 32, NO_NEED_DIAG, 0},
+    {"gmac_sgmii_status", 0x0000000000000000, 0x00d8, 0x000000000000000f, 32, NO_NEED_DIAG, 0},
+    {"gmac_timestamp_ctrl", 0x0000000000000000, 0x0700, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_sub_sec_inc", 0x0000000000000000, 0x0704, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_system_time_sec", 0x0000000000000000, 0x0708, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_system_time_nsec", 0x0000000000000000, 0x070c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_system_sec_update", 0x0000000000000000, 0x0710, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_system_nsec_update", 0x0000000000000000, 0x0714, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_time_stamp_add", 0x0000000000000000, 0x0718, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_target_time_sec", 0x0000000000000000, 0x071c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_target_time_nsec", 0x0000000000000000, 0x0720, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_system_high_word", 0x0000000000000000, 0x0724, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_time_stamp_sts", 0x0000000000000000, 0x0728, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_pps_ctrl", 0x0000000000000000, 0x072c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_pps_aux_ts_nsec", 0x0000000000000000, 0x0730, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+    {"gmac_pps_aux_ts_sec", 0x0000000000000000, 0x0730, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
+};
+#define GMAC_REG_SIZE (sizeof(gmac_reg) / sizeof(gmac_reg[ 0 ]))
+/* =================================================================================================
+ * 以下为 diaglib-1500k 重写的执行逻辑（表体以上与原工程一致）
+ * ================================================================================================= */
+
+/* ---- 宽度化读写：让 peripheral_diag 不再按位宽展开四份近似代码 ---- */
+
+static uint64_t reg_read_at(uint64_t addr, uint32_t width)
+{
+    if (width == 8)
+        return readq(addr);
+    if (width == 4)
+        return readl(addr);
+    if (width == 2)
+        return readw(addr);
+    return readb(addr);
+}
+
+static void reg_write_at(uint64_t addr, uint32_t width, uint64_t val)
+{
+    if (width == 8)
+        writeq(val, addr);
+    else if (width == 4)
+        writel(val, addr);
+    else if (width == 2)
+        writew(val, addr);
+    else
+        writeb(val, addr);
+}
+
+static int width_of_bits(uint32_t bitwidth, uint32_t *width)
+{
+    switch (bitwidth)
+    {
+        case 64: *width = 8; return 0;
+        case 32: *width = 4; return 0;
+        case 16: *width = 2; return 0;
+        case 8:  *width = 1; return 0;
+        default: return -1;
+    }
+}
+
+/* ---- 基址计算：全库唯一来源（原实现里 xxx_reg_diag 与快照函数各算一遍且通道覆盖不同）---- */
+
+static uint64_t dma_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(30, 0);
+}
+
+static uint64_t bridge_int_ctrl_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x10000000);
+}
+
+static uint64_t node_io_int_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x1fe00000);
+}
+
+static uint64_t ext_io_int_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x1fe00000);
+}
+
+static uint64_t cross_switch_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x0);
+}
+
+static uint64_t can_base(uint64_t ch)
+{
+    return (ch >= CAN_CHANNEL_MAX) ? 0 : (uint64_t)(PCI_ADDR(2, 0) + 0x1000ULL + 0x100ULL * ch);
+}
+
+static uint64_t node_gpio_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x1fe00000);
+}
+
+static uint64_t southbridge_gpio_base(uint64_t ch)
+{
+    (void)ch;
+    return (uint64_t)(PCI_ADDR(2, 0) + 0x60000ULL);
+}
+
+static uint64_t des_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(29, 1);
+}
+
+static uint64_t aes_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(29, 0);
+}
+
+static uint64_t pcie_conf_base(uint64_t ch)
+{
+    (void)ch;
+    return TO_UNCAC(0x1a004800);
+}
+
+static uint64_t pcie_port_conf_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(9, 0);
+}
+
+static uint64_t spi_base(uint64_t ch)
+{
+    switch (ch)
+    {
+        case 0: return TO_UNCAC(0x1fe001f0);
+        case 1: return PCI_ADDR(23, 0);
+        case 2: return PCI_ADDR(7, 1);
+        case 3: return PCI_ADDR(22, 0);
+        default: return 0;
+    }
+}
+
+static uint64_t uart_base(uint64_t ch)
+{
+    if (ch >= UART_CHANNEL_MAX)
+        return 0;
+    return (ch == 0) ? TO_UNCAC(0x1fe001e0) : TO_UNCAC(PCI_ADDR(2, 0) | (ch << 8));
+}
+
+static uint64_t sdio_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(28, 1);
+}
+
+static uint64_t emmc_base(uint64_t ch)
+{
+    (void)ch;
+    return PCI_ADDR(28, 0);
+}
+
+static uint64_t hpet_base(uint64_t ch)
+{
+    (void)ch;
+    return (uint64_t)(PCI_ADDR(2, 0) + 0x40000ULL);
+}
+
+static uint64_t i2c_base(uint64_t ch)
+{
+    if (ch >= I2C_CHANNEL_MAX)
+        return 0;
+    return (ch < 2) ? TO_UNCAC(0x1fe00120 + ch * 0x10) : TO_UNCAC(PCI_ADDR(2, 0) | (1ULL << 16) | ((ch % 2) << 8));
+}
+
+static uint64_t pwm_base(uint64_t ch)
+{
+    if (ch >= PWM_CHANNEL_MAX)
+        return 0;
+    return (uint64_t)(PCI_ADDR(2, 0) + 0x20000ULL + (ch << 8));
+}
+
+static uint64_t gmac_base(uint64_t ch)
+{
+    return (ch >= GMAC_CHANNEL_MAX) ? 0 : PCI_ADDR(3, 0 + ch);
+}
+
+/* ---- 寄存器组枚举 ---- */
+
+/* 注意：*_REG_SIZE 这些宏本身已经是"元素个数"（sizeof(tbl)/sizeof(tbl[0])），
+   传进 GRP 时不能再除一次。 */
+
+/* 常规组：无别名视图 */
+#define GRP(nm, ch_max, fn, tbl, size)                                                                                   \
+    {                                                                                                                    \
+        nm, (ch_max), (fn), (tbl), (size), NULL, 0, 0, 0                                                                 \
+    }
+
+/* 别名视图组：与 alt_of 同基址，靠 mode_off 寄存器的 mode_mask 位切到本组视图。
+   CAN 的扩展模式、UART 的分频寄存器（DLAB）都属于这一类——同一段偏移在两种模式下
+   指向完全不同的寄存器，诊断前必须先把模式切过去、切回来。 */
+#define GRP_ALT(nm, ch_max, fn, tbl, size, src, moff, mmask, mval)                                                       \
+    {                                                                                                                    \
+        nm, (ch_max), (fn), (tbl), (size), src, (moff), (mmask), (mval)                                                  \
+    }
+
+static const diag_reg_group_t g_reg_groups[] = {
+    GRP("dma", DMA_CHANNEL_MAX, dma_base, dma_reg, DMA_REG_SIZE),
+    GRP("bridge_int_ctrl", BRIDGE_INT_CHANNEL, bridge_int_ctrl_base, bridge_int_ctrl_reg, BRIDGE_INT_CTRL_REG_SIZE),
+    GRP("node_io_int", 1, node_io_int_base, node_io_int_reg, NODE_IO_INT_REG_SIZE),
+    GRP("ext_io_int", 1, ext_io_int_base, ext_io_int_reg, EXT_IO_INT_REG_SIZE),
+    GRP("cross_switch", 1, cross_switch_base, cross_switch_reg, CROSS_SWITCH_REG_SIZE),
+    GRP("can", CAN_CHANNEL_MAX, can_base, can_standard_reg, CAN_STANDARD_REG_SIZE),
+    GRP_ALT("can_extended", CAN_CHANNEL_MAX, can_base, can_extended_reg, CAN_EXTENDED_REG_SIZE, "can", 0x1, 0x80, 0x80),
+    GRP("node_gpio", 1, node_gpio_base, node_gpio_reg, NODE_GPIO_REG_SIZE),
+    GRP("southbridge_gpio", 1, southbridge_gpio_base, southbridge_gpio_reg, SOUTHBRIDGE_GPIO_REG_SIZE),
+    GRP("des", 1, des_base, des_reg, DES_REG_SIZE),
+    GRP("aes", 1, aes_base, aes_reg, AES_REG_SIZE),
+    GRP("pcie_conf", 1, pcie_conf_base, pcie_config_reg, PCIE_CONFIG_REG_SIZE),
+    GRP("pcie_port_conf", 1, pcie_port_conf_base, pcie_port_config_reg, PCIE_PORT_CONFIG_REG_SIZE),
+    GRP("spi", SPI_CHANNEL_MAX, spi_base, spi_reg, SPI_REG_SIZE),
+    GRP("uart", UART_CHANNEL_MAX, uart_base, uart_reg, UART_REG_SIZE),
+    GRP_ALT("uart_clk", UART_CHANNEL_MAX, uart_base, uart_clk_reg, UART_CLK_REG_SIZE, "uart", 0x3, 0x80, 0x80),
+    GRP("sdio", 1, sdio_base, sdio_reg, SDIO_REG_SIZE),
+    GRP("emmc", 1, emmc_base, emmc_reg, EMMC_REG_SIZE),
+    GRP("hpet", 1, hpet_base, hpet_reg, HPET_REG_SIZE),
+    GRP("i2c", I2C_CHANNEL_MAX, i2c_base, i2c_reg, I2C_REG_SIZE),
+    GRP("pwm", PWM_CHANNEL_MAX, pwm_base, pwm_reg, PWM_REG_SIZE),
+    GRP("gmac", GMAC_CHANNEL_MAX, gmac_base, gmac_reg, GMAC_REG_SIZE),
+};
+
+#define REG_GROUP_COUNT (sizeof(g_reg_groups) / sizeof(g_reg_groups[ 0 ]))
+
+const diag_reg_group_t *diag_reg_groups(uint32_t *count)
+{
+    if (count != NULL)
+    {
+        *count = REG_GROUP_COUNT;
+    }
+    return g_reg_groups;
+}
+
+uint64_t diag_reg_group_base(const diag_reg_group_t *grp, uint64_t channel)
+{
+    if ((grp == NULL) || (grp->base == NULL) || (channel >= grp->channels))
+    {
+        return 0;
+    }
+    return grp->base(channel);
+}
+
+/* 名字比较：不引入 string.h，避免诊断库与业务侧 libc 配置耦合 */
+static int compare_name(const char *a, const char *b)
+{
+    while ((*a != '\0') && (*a == *b))
+    {
+        a++;
+        b++;
+    }
+    return (int)((unsigned char)*a - (unsigned char)*b);
+}
+
+int diag_reg_group_has_cycle_read(const char *group_name)
+{
+    const diag_reg_group_t *grp = diag_reg_group_find(group_name);
+    const reg_t            *reg;
+    uint32_t                j;
+
+    if (grp == NULL)
+    {
+        return 0;
+    }
+    for (j = 0, reg = grp->regs; j < grp->reg_cnt; j++, reg++)
+    {
+        if (NEED_CYCLE_READ_DIAG(reg))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+const diag_reg_group_t *diag_reg_group_find(const char *group_name)
+{
+    uint32_t i;
+
+    if (group_name == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < REG_GROUP_COUNT; i++)
+    {
+        if (compare_name(g_reg_groups[ i ].name, group_name) == 0)
+        {
+            return &g_reg_groups[ i ];
+        }
+    }
+    return NULL;
+}
+
+/* ---- 寄存器级诊断 ---- */
+
+/**
+ * 按表诊断一组寄存器。
+ *
+ * 与旧实现的三处行为差异（均为收紧，不改判定口径）：
+ *   1) 阶段由入参决定。RUN 阶段仅比对 CYCLE_READ，表里误标的写类位一律忽略；
+ *   2) 进入写分支前无条件先保存原值，修掉"表项标了 READ_WRITE 却没标 INIT_VALUE 时，
+ *      恢复写入的是未初始化的 value（实为上一个寄存器读到的值）"这一隐患；
+ *   3) 读写诊断的两个模板由"都不符才算错"（&&）改为"任一不符即算错"（||），
+ *      原写法下只要有一个方向写通就漏判 stuck 故障。
+ */
+int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_phase_t phase)
+{
+    reg_t   *reg;
+    int      diag = 0;
+    uint32_t width;
+    uint64_t orig, v1, v2, v3, v4;
+    int      rw_en, ro_en;
+
+    for (uint32_t i = 0; i < reg_cnt; i++)
+    {
+        reg = &reg_set[ i ];
+
+        if (!reg->need_diag)
+        {
+            continue;
+        }
+
+        if (width_of_bits(reg->bitwidth, &width) != 0)
+        {
+            DIAG_LOG("diag: %s bit width %u invalid\r\n", reg->name, reg->bitwidth);
+            diag |= ERR_TYPE_BIT_WIDTH;
+            continue;
+        }
+
+        if (phase == DIAG_PHASE_RUN)
+        {
+            /* 运行阶段：唯一允许的项是"与基线比对"，全程只读 */
+            if (!NEED_CYCLE_READ_DIAG(reg))
+            {
+                continue;
+            }
+            v3 = reg_read_at(base_addr + reg->addr, width);
+            if ((v3 & reg->mask) != (reg->value & reg->mask))
+            {
+                DIAG_LOG("diag: %s cycle read mismatch addr=0x%lx now=0x%lx base=0x%lx mask=0x%lx\r\n", reg->name,
+                         base_addr + reg->addr, v3, reg->value, reg->mask);
+                diag |= ERR_TYPE_CYCLE_READ;
+            }
+            continue;
+        }
+
+        /* ---- 以下为上电阶段 ---- */
+
+        /* 先保存原值：任何写分支都要能用它恢复 */
+        orig = reg_read_at(base_addr + reg->addr, width);
+
+        if (NEED_INIT_VALUE_DIAG(reg) && ((orig & reg->mask) != (reg->defaultv & reg->mask)))
+        {
+            DIAG_LOG("diag: %s init value mismatch, now=0x%lx exp=0x%lx mask=0x%lx\r\n", reg->name, orig,
+                     reg->defaultv, reg->mask);
+            diag |= ERR_TYPE_INIT_VALUE;
+        }
+
+        /* KEEP_RO 的寄存器即便表里误标写类位也不写，避免把业务配置打歪 */
+        rw_en = NEED_READ_WRITE_DIAG(reg) && !IS_KEEP_RO(reg);
+        ro_en = NEED_READ_ONLY_DIAG(reg) && !IS_KEEP_RO(reg);
+
+        if (rw_en)
+        {
+            reg_write_at(base_addr + reg->addr, width, DIAG_TEMPLATE0 & reg->mask);
+            v1 = reg_read_at(base_addr + reg->addr, width);
+            reg_write_at(base_addr + reg->addr, width, DIAG_TEMPLATE1 & reg->mask);
+            v2 = reg_read_at(base_addr + reg->addr, width);
+            if (((v1 & reg->mask) != (DIAG_TEMPLATE0 & reg->mask)) ||
+                ((v2 & reg->mask) != (DIAG_TEMPLATE1 & reg->mask)))
+            {
+                DIAG_LOG("diag: %s read/write failed addr=0x%lx v1=0x%lx exp1=0x%lx v2=0x%lx exp2=0x%lx mask=0x%lx\r\n",
+                         reg->name, base_addr + reg->addr, v1, DIAG_TEMPLATE0 & reg->mask, v2, DIAG_TEMPLATE1 & reg->mask,
+                         reg->mask);
+                diag |= ERR_TYPE_READ_WRITE;
+            }
+        }
+
+        if (ro_en)
+        {
+            reg_write_at(base_addr + reg->addr, width, DIAG_TEMPLATE0 & reg->mask);
+            v4 = reg_read_at(base_addr + reg->addr, width);
+            if ((orig & reg->mask) != (v4 & reg->mask))
+            {
+                DIAG_LOG("diag: %s read-only violated addr=0x%lx orig=0x%lx after_wr=0x%lx mask=0x%lx\r\n", reg->name,
+                         base_addr + reg->addr, orig, v4, reg->mask);
+                diag |= ERR_TYPE_READ_WRITE;
+            }
+        }
+
+        /* 无论上面判定结果如何，都把原值写回去 */
+        if (rw_en || ro_en)
+        {
+            reg_write_at(base_addr + reg->addr, width, orig);
+        }
+    }
+
+    return diag;
+}
+
+/* ---- 周期基线 ---- */
+
+int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt)
+{
+    reg_t   *reg;
+    int      diag = 0;
+    uint32_t width;
+
+    for (uint32_t i = 0; i < reg_cnt; i++)
+    {
+        reg = &reg_set[ i ];
+        if (!NEED_CYCLE_READ_DIAG(reg))
+        {
+            continue; /* 非周期比对项不存基线，避免把未初始化值写进表里 */
+        }
+        if (width_of_bits(reg->bitwidth, &width) != 0)
+        {
+            diag |= ERR_TYPE_BIT_WIDTH;
+            continue;
+        }
+        reg->value = reg_read_at(base_addr + reg->addr, width);
+    }
+
+    return diag;
+}
+
+int diag_reg_baseline_capture_all(void)
+{
+    const diag_reg_group_t *grp;
+    uint32_t                n = 0, i;
+    uint64_t                ch, base;
+    int                     err = 0;
+
+    grp = diag_reg_groups(&n);
+    for (i = 0; i < n; i++)
+    {
+        for (ch = 0; ch < grp[ i ].channels; ch++)
+        {
+            base = grp[ i ].base(ch);
+            if (base == 0)
+            {
+                continue;
+            }
+            if (diag_reg_baseline_capture(base, grp[ i ].regs, grp[ i ].reg_cnt) != 0)
+            {
+                err = ERR_BIT_WIDTH;
+            }
+        }
+    }
+
+    return err;
+}
+
+/* ---- 错误码归一 ---- */
+
+static int map_reg_err(int ret, int err_init, int err_wr)
+{
+    if (ret & ERR_TYPE_INIT_VALUE)
+    {
+        return err_init;
+    }
+    if (ret & ERR_TYPE_READ_WRITE)
+    {
+        return err_wr;
+    }
+    /* 旧实现完全没有映射 CYCLE_READ 位，周期诊断即使检出基线漂移也上报 0；此处补上 */
+    if (ret & ERR_TYPE_CYCLE_READ)
+    {
+        return err_wr;
+    }
+    if (ret & ERR_TYPE_BIT_WIDTH)
+    {
+        return ERR_BIT_WIDTH;
+    }
+    return 0;
+}
+
+int diag_dma_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = dma_base(ch);
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+    return map_reg_err(peripheral_diag(base, dma_reg, DMA_REG_SIZE, phase), ERR_DMA_REG_INIT_VAL, ERR_DMA_REG_WR);
+}
+
+int diag_bridge_int_ctrl_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(bridge_int_ctrl_base(ch), bridge_int_ctrl_reg, BRIDGE_INT_CTRL_REG_SIZE, phase),
+                       ERR_BRIDGE_INT_CTRL_REG_INIT_VAL, ERR_BRIDGE_INT_CTRL_REG_WR);
+}
+
+int diag_node_io_int_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(node_io_int_base(ch), node_io_int_reg, NODE_IO_INT_REG_SIZE, phase),
+                       ERR_NODE_IO_INT_REG_INIT_VAL, ERR_NODE_IO_INT_REG_WR);
+}
+
+int diag_ext_io_int_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(ext_io_int_base(ch), ext_io_int_reg, EXT_IO_INT_REG_SIZE, phase),
+                       ERR_EXT_IO_INT_REG_INIT_VAL, ERR_EXT_IO_INT_REG_WR);
+}
+
+int diag_cross_switch_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(cross_switch_base(ch), cross_switch_reg, CROSS_SWITCH_REG_SIZE, phase),
+                       ERR_CROSS_SWITCH_REG_INIT_VAL, ERR_CROSS_SWITCH_REG_WR);
+}
+
+/**
+ * CAN 寄存器诊断。
+ *
+ * 旧实现无论是否周期诊断都会：CR=1（进复位）→ CMR=0x80（切扩展模式）→ 诊断扩展表 →
+ * 最后再 CR=1 收尾。也就是说跑一次诊断就把 CAN 留在复位态、模式被改掉，
+ * 这正是"运行诊断改动外设导致应用异常"的实例。本实现：
+ *   - RUN 阶段只诊断标准表里标了 CYCLE_READ 的寄存器，纯只读，不做任何写；
+ *   - BOOT 阶段做扩展表诊断，并且进模式前保存 CR/CMR、结束后逐项恢复。
+ */
+int diag_can_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = can_base(ch);
+    uint8_t  orig_cr, orig_cmr;
+    int      ret;
+
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+
+    ret = map_reg_err(peripheral_diag(base, can_standard_reg, CAN_STANDARD_REG_SIZE, phase), ERR_CAN_STANDARD_REG_INIT_VAL,
+                      ERR_CAN_STANDARD_REG_WR);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    if (phase != DIAG_PHASE_BOOT)
+    {
+        return 0;
+    }
+
+    orig_cr  = (uint8_t)readb(base + 0x0);
+    orig_cmr = (uint8_t)readb(base + 0x1);
+
+    writeb(1, base + 0x0);        /* 进入复位模式才能改 CMR */
+    writeb(0x80, base + 0x1);     /* 切扩展模式 */
+
+    ret = map_reg_err(peripheral_diag(base, can_extended_reg, CAN_EXTENDED_REG_SIZE, phase),
+                      ERR_CAN_EXTENDED_REG_INIT_VAL, ERR_CAN_EXTENDED_REG_WR);
+
+    writeb(orig_cmr, base + 0x1); /* 恢复模式寄存器 */
+    writeb(orig_cr, base + 0x0);  /* 恢复控制寄存器（旧实现漏了，停在复位态） */
+
+    return ret;
+}
+
+int diag_node_gpio_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(node_gpio_base(ch), node_gpio_reg, NODE_GPIO_REG_SIZE, phase),
+                       ERR_NODE_GPIO_REG_INIT_VAL, ERR_NODE_GPIO_REG_WR);
+}
+
+int diag_southbridge_gpio_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = southbridge_gpio_base(ch);
+
+    return map_reg_err(peripheral_diag(base, southbridge_gpio_reg, SOUTHBRIDGE_GPIO_REG_SIZE, phase),
+                       ERR_SOUTHBRIDGE_GPIO_REG_INIT_VAL, ERR_SOUTHBRIDGE_GPIO_REG_WR);
+}
+
+/**
+ * 加解密模块寄存器诊断（DES + AES 两组）。
+ * 只诊断寄存器一致性，不发起加解密运算、不重载密钥，因此不干扰业务使用加密引擎。
+ */
+int diag_crypto_reg(uint64_t ch, diag_phase_t phase)
+{
+    int ret;
+
+    ret = map_reg_err(peripheral_diag(des_base(ch), des_reg, DES_REG_SIZE, phase), ERR_DES_REG_INIT_VAL, ERR_DES_REG_WR);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    return map_reg_err(peripheral_diag(aes_base(ch), aes_reg, AES_REG_SIZE, phase), ERR_AES_REG_INIT_VAL, ERR_AES_REG_WR);
+}
+
+int diag_pcie_conf_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(pcie_conf_base(ch), pcie_config_reg, PCIE_CONFIG_REG_SIZE, phase),
+                       ERR_PCIE_CONF_REG_INIT_VAL, ERR_PCIE_CONF_REG_WR);
+}
+
+int diag_pcie_port_conf_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(pcie_port_conf_base(ch), pcie_port_config_reg, PCIE_PORT_CONFIG_REG_SIZE, phase),
+                       ERR_PCIE_PORT_CONF_REG_INIT_VAL, ERR_PCIE_PORT_CONF_REG_WR);
+}
+
+int diag_spi_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = spi_base(ch);
+    if (base == 0)
+    {
+        return ERR_SPI_PARAMETER;
+    }
+    return map_reg_err(peripheral_diag(base, spi_reg, SPI_REG_SIZE, phase), ERR_SPI_REG_INIT_VAL, ERR_SPI_REG_WR);
+}
+
+/**
+ * UART 寄存器诊断。
+ *
+ * 旧实现无条件把 LCR 的 DLAB 位置起来访问分频寄存器组、再清掉。周期跑这个会把正在收发
+ * 的串口的波特率寄存器窗口打开（且用的是"清位"而不是"还原原值"），对通信业务是实打实的风险。
+ * 本实现：RUN 阶段绝不写 LCR（只按基线读比对 uart_reg 里标了 CYCLE_READ 的寄存器）；
+ * BOOT 阶段按原值保存/恢复 LCR 后再诊断分频寄存器组。
+ */
+int diag_uart_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = uart_base(ch);
+    uint8_t  orig_lcr;
+    int      ret;
+
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+
+    ret = map_reg_err(peripheral_diag(base, uart_reg, UART_REG_SIZE, phase), ERR_UART_REG_INIT_VAL, ERR_UART_REG_WR);
+    if ((ret != 0) || (phase != DIAG_PHASE_BOOT))
+    {
+        return ret;
+    }
+
+    orig_lcr = (uint8_t)readb(base + 0x03);
+    writeb((uint8_t)(orig_lcr | 0x80), base + 0x03); /* 打开分频寄存器窗口 */
+
+    ret = map_reg_err(peripheral_diag(base, uart_clk_reg, UART_CLK_REG_SIZE, phase), ERR_UART_CLK_REG_INIT_VAL,
+                      ERR_UART_CLK_REG_WR);
+
+    writeb(orig_lcr, base + 0x03); /* 精确还原，而不是无条件清 DLAB */
+
+    return ret;
+}
+
+int diag_sdio_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(sdio_base(ch), sdio_reg, SDIO_REG_SIZE, phase), ERR_SDIO_REG_INIT_VAL,
+                       ERR_SDIO_REG_WR);
+}
+
+int diag_emmc_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(emmc_base(ch), emmc_reg, EMMC_REG_SIZE, phase), ERR_EMMC_REG_INIT_VAL,
+                       ERR_EMMC_REG_WR);
+}
+
+/*
+ * HPET 寄存器诊断：只读比对，不停表、不改比较值。
+ * 注意本库的定时/超时都走移植层 now_us()，不依赖 HPET，因此该项可安全禁用。
+ */
+int diag_hpet_reg(uint64_t ch, diag_phase_t phase)
+{
+    return map_reg_err(peripheral_diag(hpet_base(ch), hpet_reg, HPET_REG_SIZE, phase), ERR_HPET_REG_INIT_VAL,
+                       ERR_HPET_REG_WR);
+}
+
+int diag_i2c_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = i2c_base(ch);
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+    return map_reg_err(peripheral_diag(base, i2c_reg, I2C_REG_SIZE, phase), ERR_I2C_REG_INIT_VAL, ERR_I2C_REG_WR);
+}
+
+int diag_pwm_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = pwm_base(ch);
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+    return map_reg_err(peripheral_diag(base, pwm_reg, PWM_REG_SIZE, phase), ERR_PWM_REG_INIT_VAL, ERR_PWM_REG_WR);
+}
+
+int diag_gmac_reg(uint64_t ch, diag_phase_t phase)
+{
+    uint64_t base = gmac_base(ch);
+    if (base == 0)
+    {
+        return ERR_DIAG_RANGE;
+    }
+    return map_reg_err(peripheral_diag(base, gmac_reg, GMAC_REG_SIZE, phase), ERR_GMAC_REG_INIT_VAL, ERR_GMAC_REG_WR);
+}
