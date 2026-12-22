@@ -32,6 +32,8 @@
  *               src/feat/diag_feat_*.c                            —— 功能级诊断（回环/读写/定时比对），按名字取寄存器；
  *               src/feat/diag_feat_common.c                       —— 功能项注册表，本文件按它追加功能时间片；
  *               src/diag_sched.c（本文件）                        —— 唯一的状态所有权与时间片调度，不认识任何寄存器地址。
+ * 合同需求:   交付-1/交付-2 的统一分片调度：R2.1~R2.3 寄存器级、R3.1 指令集、R5.1 RAM/ROM、R6.2/R7.3/R8.3/R9.2/R10.2/R11.2/R12.2 功能级
+ *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  **************************************************************************************************/
 
 #include <stdint.h>
@@ -220,7 +222,7 @@ static uint32_t group_reg_count(const char *group)
 static uint32_t group_channels(const char *group)
 {
     const diag_reg_group_t *grp = diag_reg_group_find(group);
-    return (grp != NULL) ? grp->channels : 0;
+    return (grp != NULL) ? (uint32_t)grp->channels : 0;
 }
 
 /* ---- 状态/端口访问器 ---- */

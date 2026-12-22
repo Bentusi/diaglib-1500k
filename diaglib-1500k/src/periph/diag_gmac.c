@@ -3,6 +3,8 @@
  * Purpose:    LS2K1500 GMAC（2 通道）寄存器诊断。
  *             本文件自带该外设的寄存器描述表、通道基址换算、寄存器级诊断入口与寄存器组描述符，
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
+ * 合同需求:   R6.1 GMAC 控制器配置自检（51 条寄存器：复位值 + 读写 + 周期基线）
+ *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -76,7 +78,7 @@ static reg_t gmac_reg[] = {
 
 static uint64_t gmac_base(uint64_t ch)
 {
-    return (ch >= GMAC_CHANNEL_MAX) ? 0 : PCI_ADDR(3, 0 + ch);
+    return (ch >= GMAC_CHANNEL_MAX) ? 0 : PCI_ADDR(3, (uint32_t)ch);
 }
 
 int diag_gmac_reg(uint64_t ch, diag_phase_t phase)

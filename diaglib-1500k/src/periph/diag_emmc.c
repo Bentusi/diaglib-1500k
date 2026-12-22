@@ -3,6 +3,8 @@
  * Purpose:    LS2K1500 eMMC 控制器寄存器诊断。
  *             本文件自带该外设的寄存器描述表、通道基址换算、寄存器级诊断入口与寄存器组描述符，
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
+ * 合同需求:   R12.1 板载 eMMC 控制器配置自检（与 SDIO 独立成表、独立协商）
+ *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -13,7 +15,8 @@
 /* emmc寄存器描述（CYCLE_READ 口径与 sdio 一致） */
 static reg_t emmc_reg[] = {
     {"emmc_con", 0x00000002, 0x000, 0x0000000000000001, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
-    {"emmc_pre", 0x80000002, 0x004, 0x00000000800003ff & ~(0x3ff), 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    /* 低 10 位是运行期可调分频，不参与周期比对；bit31 才是必须保持的开关位 */
+    {"emmc_pre", 0x80000002, 0x004, 0x0000000080000000, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"emmc_cmd_arg", 0x00000000, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
     {"emmc_cmd_con", 0x00000000, 0x00c, 0x000000000007f7ff, 32, INIT_VALUE | READ_WRITE, 0},
     {"emmc_cmd_sta", 0x000000ff, 0x010, 0x0000000000007fff, 32, NO_NEED_DIAG, 0},

@@ -129,7 +129,7 @@ uint64_t diag_sim_pci_addr(uint32_t dev, uint32_t func);
 
 #else
 
-#define diag_mem_read32(x)     diag_sim_read((uint64_t)(x), 4)
+#define diag_mem_read32(x)     (uint32_t)diag_sim_read((uint64_t)(x), 4)
 #define diag_mem_write32(v, x) diag_sim_write((uint64_t)(x), 4, (uint64_t)(v))
 
 #endif /* DIAG_HOST_SIM */

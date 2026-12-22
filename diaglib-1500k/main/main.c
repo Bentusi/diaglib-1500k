@@ -24,9 +24,16 @@
  *               6) 每一项功能级诊断（G 段）都要同时被证明两件事：
  *                  通路完好时判"通过"、把这条通路人为弄坏时判"失败"并给出对应错误码。
  *                  只有前者说明不了诊断不是恒真的，只有后者说明不了它不误报。
+ *               7) 接口误用必须被拒（H 段）：非法端口/配置返回 ERR_DIAG_*，
+ *                  且被拒的 diag_init 不得破坏上一个已装载的配置；
+ *               8) 一整轮的每个运行期时间片都必须真的被执行到，重复上电幂等（I 段）；
+ *               9) 每个错误码都要有可读描述，越界码不得越界读表（J 段）。
  *
  * build:      make -f Makefile.host test  /  ./build-host/diag_demo
+ *             回归另两轮：make -f Makefile.host san（ASan+UBSan）、make -f Makefile.host strict（窄化告警）
  *             或 cmake -S . -B build-host -DDIAG_HOST_SIM=ON && cmake --build build-host
+ * 合同需求:   需求验收演示：A/B/C/D/F 段覆盖 R2.1~R2.3、R3.1、R5.1；G 段覆盖 R1.2/R4.1/R4.2/R5.2/R6.2/R7.2/R7.3/R8.2/R8.3/R9.2/R10.2/R11.2/R12.2 的数据回环与故障注入；H 段验证交付-2 的移植接口契约（非法配置一律被拒），I 段验证交付-1 的调度契约（一轮全覆盖 + 时间窗预算）；J 段验证对外错误码表自洽
+ *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  **************************************************************************************************/
 
 #include <stdint.h>
@@ -38,6 +45,7 @@
 #include "diaglib/diag_config.h"
 #include "diaglib/diag_io.h" /* 门禁自检需要直接用 writeb */
 #include "diaglib/peripheral_reg.h"
+#include "diaglib/ram_diag.h" /* 工作区参数自检是公开接口，负向用例需要直接调用 */
 #include "diaglib/errno_diag.h"
 #include "../port/host/diag_sim.h"
 #include "../src/feat/diag_feat.h" /* 功能级诊断的自观测接口（计数、探测数） */
@@ -381,6 +389,28 @@ static int run_until_error(uint32_t max_windows)
     return 0;
 }
 
+/* I 段用：把当前时间片表压成一个指纹（片名 + 类别 + 阶段归属 + 标称耗时），
+   用于比对同一块板重复上电时建片是否逐项一致 */
+static uint32_t table_fingerprint(void)
+{
+    const diag_item_info_t *tbl;
+    uint32_t                n = 0, i, k, h = 2166136261u;
+
+    tbl = diag_item_table(&n);
+    for (i = 0; i < n; i++)
+    {
+        for (k = 0; tbl[ i ].name[ k ] != '\0'; k++)
+        {
+            h = (h ^ (uint32_t)(uint8_t)tbl[ i ].name[ k ]) * 16777619u;
+        }
+        h = (h ^ tbl[ i ].kind) * 16777619u;
+        h = (h ^ ((uint32_t)tbl[ i ].in_run << 1) ^ ((uint32_t)tbl[ i ].in_boot << 2) ^
+             ((uint32_t)tbl[ i ].boot_only << 3)) * 16777619u;
+        h = (h ^ tbl[ i ].est_us) * 16777619u;
+    }
+    return h;
+}
+
 int main(void)
 {
     diag_port_t     port;
@@ -414,6 +444,27 @@ int main(void)
 
     fill_ram_pattern();
     fill_rom_pattern();
+
+    /* ---- 0. 未初始化契约：必须赶在首次 diag_init 之前测。
+       被拒的 diag_init 不清空已装载状态（这是设计行为，H 段末项专门验证），
+       所以"从未 init"这一前提只在进程刚进来时存在。 ---- */
+    printf("== 0. 未 init 时的调用契约 ==\n");
+    {
+        diag_item_stat_t one;
+        uint32_t         tn = 9u;
+        int              cnt = -1, e1, e2;
+
+        diag_run_status(NULL); /* 传空指针只允许被忽略，不允许崩 */
+        CHECK(diag_phase() == DIAG_PHASE_BOOT, "未 init 时 diag_phase() 落在缺省 BOOT");
+        CHECK((diag_item_table(&tn) != NULL) && (tn == 0), "未 init 时时间片表长度 0（n=%u）", tn);
+        e1 = diag_run_step();
+        CHECK(e1 == ERR_DIAG_NOT_INIT, "未 init 就 diag_run_step -> %d (%s)", e1, diag_strerror(e1));
+        e2 = diag_boot_diag();
+        CHECK(e2 == ERR_DIAG_NOT_INIT, "未 init 就 diag_boot_diag -> %d (%s)", e2, diag_strerror(e2));
+        CHECK(diag_item_stats(&one, 1, &cnt) == ERR_DIAG_PARAM, "未 init 就取统计被拒（ERR_DIAG_PARAM）");
+        CHECK(diag_item_stat_at(0, &one) == ERR_DIAG_PARAM, "未 init 就取单项统计被拒（ERR_DIAG_PARAM）");
+        printf("\n");
+    }
 
     err = diag_init(&port, &cfg);
     printf("diag_init -> %d (%s)\n\n", err, diag_strerror(err));
@@ -667,6 +718,10 @@ int main(void)
             int         in_run; /* 0=上电阶段检出，1=运行阶段检出 */
             const char *what;
         } cases[] = {
+            /* 故障注入 ↔ 进度报告需求编号（验收含义：该需求既能判通过、又能判失败并给出专属码）：
+             *   PWM 频偏 → R1.1/R1.2      UART 不返回 / 带回帧错 → R8.2/R8.3     I2C NAK / 数据被改 → R9.2
+             *   GPIO 恒 0 → R11.2         GMAC 不回收 / 帧被改 → R6.2            NOR 残留 / 改写 → R4.1/R4.2/R7.2/R7.3
+             *   介质位翻转 → R12.2        HPET 停走 → R10.2                     ECC CE / UE 增长 → R5.2 */
             { SIM_FAULT_PWM_DRIFT, ERR_PWM_FUNC, 0, "PWM 时钟环回频偏 10%" },
             { SIM_FAULT_UART_NORX, ERR_UART_LOOPBACK, 0, "UART 环回字节不返回" },
             { SIM_FAULT_UART_FRAME, ERR_UART_LOOPBACK, 0, "UART 环回带回帧错" },
@@ -717,6 +772,318 @@ int main(void)
             CHECK(found == cases[ ci ].expect, "%-24s -> %d (%s)", cases[ ci ].what, found, diag_strerror(found));
             diag_sim_fault_all(0);
         }
+        printf("\n");
+    }
+
+    /* ---- H. 接口误用与参数边界（负向用例）----
+       每条只破坏一处配置：diag_init 必须明确拒绝（返回 ERR_DIAG_PARAM），而不是带着坏配置继续跑。
+       拒绝之后上一次成功装载的配置必须原样还在：移植方最难发现的错误是"改了没生效"。 */
+    printf("== H. 接口误用与参数边界 ==\n");
+    {
+        diag_port_t                p;
+        diag_config_t              c;
+        diag_board_conf_t          bd;
+        ramDiag_t                  rd;
+        const diag_board_conf_t   *cur;
+        const diag_item_info_t    *tbl;
+        static uint8_t             small_ws[ 512 ];
+        uint32_t                   n_ref = 0, n_now = 0, n_zero = 0, est;
+        int                        e, k;
+
+        /* H1 端口必填项与工作区对齐 */
+        e = diag_init(NULL, &cfg);
+        CHECK(e == ERR_DIAG_PARAM, "端口指针为 NULL -> %d (%s)", e, diag_strerror(e));
+
+        p = port;
+        p.now_us = NULL;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "端口缺 now_us 时基被拒");
+        p = port;
+        p.crit_enter = NULL;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "端口缺 crit_enter 被拒");
+        p = port;
+        p.crit_exit = NULL;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "端口缺 crit_exit 被拒");
+        p = port;
+        p.ram_base = 0;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "RAM 工作区基址为 0 被拒");
+        p = port;
+        p.ram_len = (uint32_t)sizeof(small_ws);
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "RAM 工作区小于分片上限 %u 字节被拒", RAM_DIAG_MAX_SLICE);
+        p = port;
+        p.rom_base = 0;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "常量区基址为 0 被拒");
+        p = port;
+        p.ram_len = RAM_WS_BYTES - 3u;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "RAM 工作区长度非 8 倍数被拒");
+        p = port;
+        p.rom_len = ROM_WS_BYTES - 5u;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "常量区长度非 8 倍数被拒");
+
+        c = cfg;
+        c.ram_bytes_per_slice = 516u;
+        CHECK(diag_init(&port, &c) == ERR_DIAG_PARAM, "RAM 分片大小非 8 倍数被拒");
+        c = cfg;
+        c.rom_bytes_per_slice = 4092u;
+        CHECK(diag_init(&port, &c) == ERR_DIAG_PARAM, "常量区分片大小非 8 倍数被拒");
+
+        /* 板级结构头两个字段：版本不符 E 段已测，这里测 size 偏小（调用方用的是旧头文件） */
+        bd    = *full_board();
+        c     = cfg;
+        bd.size   = sizeof(diag_board_conf_t) - 8u;
+        c.board   = &bd;
+        CHECK(diag_init(&port, &c) == ERR_DIAG_PARAM, "板级结构 size 偏小被拒");
+        bd    = *full_board();
+        c     = cfg;
+        bd.version = 0u;
+        c.board    = &bd;
+        CHECK(diag_init(&port, &c) == ERR_DIAG_PARAM, "板级结构 version 为 0 被拒");
+
+        /* H2 缺省回填：这些不是错误，必须成功，并按库内缺省生效（可观测点：标称耗时） */
+        CHECK(diag_init(&port, NULL) == 0, "cfg 传 NULL 时按缺省装载");
+        tbl = diag_item_table(&n_now);
+        est = 0;
+        for (k = 0; (uint32_t)k < n_now; k++)
+        {
+            if (strcmp(tbl[ k ].name, "ram") == 0)
+            {
+                est = tbl[ k ].est_us;
+            }
+        }
+        CHECK(est == 40u, "缺省 RAM 分片 512B -> 标称 40us/片（实测 %u）", est);
+
+        c = cfg;
+        c.board = NULL;
+        c.ram_bytes_per_slice = RAM_DIAG_MAX_SLICE + 64u;
+        CHECK(diag_init(&port, &c) == 0, "RAM 分片超 GALPAT 缓冲上限：回落缺省而非报错");
+        tbl = diag_item_table(&n_now);
+        est = 0;
+        for (k = 0; (uint32_t)k < n_now; k++)
+        {
+            if (strcmp(tbl[ k ].name, "ram") == 0)
+            {
+                est = tbl[ k ].est_us;
+            }
+        }
+        CHECK(est == 40u, "超上限分片实际按缺省 512B 生效（标称 %u us）", est);
+
+        c = cfg;
+        c.board     = NULL;
+        c.window_us = 0u;
+        CHECK(diag_init(&port, &c) == 0, "window_us=0 回落缺省 1000us 而非报错");
+
+        c = cfg;
+        c.board      = NULL;
+        c.group_mask = 0u;
+        CHECK(diag_init(&port, &c) == 0, "group_mask=0 被当作全组而非什么都不诊断");
+        (void)diag_item_table(&n_zero);
+        c = cfg;
+        c.board      = NULL;
+        c.group_mask = DIAG_GRP_ALL;
+        CHECK(diag_init(&port, &c) == 0, "显式 DIAG_GRP_ALL 装载");
+        (void)diag_item_table(&n_now);
+        CHECK(n_zero == n_now, "group_mask=0 与 DIAG_GRP_ALL 建片数一致（%u vs %u）", n_zero, n_now);
+
+        /* H3 工作区参数自检是公开接口：业务在建表前可自查，逐条给出不合法形状 */
+        memset(&rd, 0, sizeof(rd));
+        rd.mdb.addr     = (uint64_t)(uintptr_t)g_ram_ws;
+        rd.mdb.len      = RAM_WS_BYTES;
+        rd.mdb.mode     = ST_CYCLE_MODE;
+        rd.mdb.diagSize = 512u;
+        rd.mdb.remainSize = RAM_WS_BYTES;
+        rd.method       = GALPAT_MODE;
+        CHECK(diag_ram_param_check(&rd) == 0, "合法的 RAM 工作区参数通过自检");
+        CHECK(diag_ram_param_check(NULL) == ERR_RAM_PARA, "空指针被 RAM 参数自检拒");
+        rd.mdb.diagSize = RAM_DIAG_MAX_SLICE + 8u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "分片超过备份缓冲上限被拒");
+        rd.mdb.diagSize = 512u;
+        rd.mdb.remainSize = RAM_WS_BYTES + 8u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "剩余长度大于总长被拒");
+        rd.mdb.remainSize = RAM_WS_BYTES;
+        rd.method         = (uint32_t)MARCH13N_MODE + 1u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "未知扫描算法被拒");
+        rd.method     = GALPAT_MODE;
+        rd.mdb.mode   = 9u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "未知推进模式被拒");
+        rd.mdb.mode   = ST_CYCLE_MODE;
+        rd.mdb.diagSize = 0u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "分片为 0 被拒");
+        rd.mdb.diagSize = 512u;
+        rd.mdb.len      = RAM_WS_BYTES - 3u;
+        CHECK(diag_ram_param_check(&rd) == ERR_RAM_PARA, "工作区总长非 8 倍数被拒");
+        CHECK(diag_rom_param_check(NULL) == ERR_CONST_RAM_PARA, "空指针被常量区参数自检拒");
+
+        /* H4 通道越界：只列"基址随通道号变化"的多通道外设——这类组越界通道会算到别的
+           PCI 功能/别的控制器上，必须报错。dma/cross_switch/intctrl/pcie/hpet/sdio/emmc/
+           gpio/crypto/ddr_ecc 是单实例组，base() 本身忽略 ch，越界调用等价于把同一块再诊断
+           一遍（结果无害但不报错），不在此列。spi 用外设专属码 ERR_SPI_PARAMETER 而非
+           ERR_DIAG_RANGE，属码表一致性待收敛项（见 docs/代码清单.xlsx「问题与改动」）。 */
+        {
+            static const struct
+            {
+                const char *name;
+                int       (*fn)(uint64_t, diag_phase_t);
+                uint32_t   chans;
+                int        code;
+            } devs[] = {
+                { "uart", diag_uart_reg, 11u, ERR_DIAG_RANGE      },
+                { "spi",  diag_spi_reg,  4u,  ERR_SPI_PARAMETER   },
+                { "i2c",  diag_i2c_reg,  4u,  ERR_DIAG_RANGE      },
+                { "can",  diag_can_reg,  6u,  ERR_DIAG_RANGE      },
+                { "pwm",  diag_pwm_reg,  6u,  ERR_DIAG_RANGE      },
+                { "gmac", diag_gmac_reg, 2u,  ERR_DIAG_RANGE      },
+            };
+            uint64_t blocked = diag_write_blocked_count();
+
+            for (k = 0; k < (int)(sizeof(devs) / sizeof(devs[ 0 ])); k++)
+            {
+                e = devs[ k ].fn(devs[ k ].chans, DIAG_PHASE_RUN);
+                CHECK(e == devs[ k ].code, "%-5s 越界通道 %u -> %d (%s)", devs[ k ].name, devs[ k ].chans, e,
+                      diag_strerror(e));
+                e = devs[ k ].fn(0u, DIAG_PHASE_RUN);
+                CHECK(e != ERR_DIAG_RANGE, "%-5s 合法通道 0 不报越界（实际 %d %s）", devs[ k ].name, e,
+                      diag_strerror(e));
+            }
+            CHECK(diag_write_blocked_count() == blocked, "运行阶段直接调用寄存器级入口也没有写外设（拦截增量 %llu）",
+                  (unsigned long long)(diag_write_blocked_count() - blocked));
+        }
+
+        /* H5 坏配置被拒之后，装载状态必须停在上一次成功值（时间片表 + 板级绑定） */
+        CHECK(diag_init(&port, &cfg) == 0, "重新装载 MCC201 配置作为对照基线");
+        cur   = diag_board();
+        (void)diag_item_table(&n_ref);
+        p = port;
+        p.now_us = NULL;
+        CHECK(diag_init(&p, &cfg) == ERR_DIAG_PARAM, "坏端口配置被拒");
+        (void)diag_item_table(&n_now);
+        CHECK(n_now == n_ref, "被拒之后时间片表长度不变（%u -> %u）", n_ref, n_now);
+        CHECK(diag_board() == cur, "被拒之后板级绑定仍指向上一次成功的配置");
+        CHECK(diag_run_step() == 0, "被拒之后原有配置仍可正常调度");
+        printf("\n");
+    }
+
+    /* ---- I. 运行序列完整性与幂等（交付-1 的调度契约）----
+       H 段证明"坏配置进不来"，I 段证明"好配置跑得住"：
+       一整轮的每个时间片都被执行到、重复上电建片逐项一致、时间窗不满足时既不卡死也不隐瞒。 */
+    printf("== I. 运行序列完整性与幂等 ==\n");
+    {
+        const diag_board_conf_t *board = full_board();
+        const diag_item_info_t  *tbl;
+        diag_item_stat_t         stat;
+        diag_run_stat_t          ist;
+        diag_config_t            sc;
+        uint32_t                 n = 0, i2, run_items = 0, covered = 0, est_sum = 0, steps = 0;
+        uint32_t                 fp1 = 0, fp2 = 0, n2 = 0;
+        uint16_t                 pos_before;
+        int                      advanced = 0;
+        uint32_t                 win;
+
+        err = boot_modelled_board(&port, board, 0u, NULL);
+        CHECK(err == 0, "I 前置：满配板上电通过（首错 %d %s）", err, diag_strerror(err));
+
+        /* I1 一整轮全覆盖 */
+        tbl = diag_item_table(&n);
+        for (i2 = 0; i2 < n; i2++)
+        {
+            if (tbl[ i2 ].in_run)
+            {
+                run_items++;
+                est_sum += tbl[ i2 ].est_us;
+            }
+        }
+        fp1 = table_fingerprint();
+        diag_run_status(&ist);
+        CHECK(ist.est_total_us == est_sum, "本轮标称耗时 = 各运行片 est_us 合计（%u vs %u us）", ist.est_total_us,
+              est_sum);
+
+        diag_sim_clear_run_counters();
+        do
+        {
+            err = diag_run_step();
+            steps++;
+            diag_run_status(&ist);
+        } while ((err == 0) && (ist.round_done == 0) && (steps < 400u));
+
+        CHECK(err == 0, "跑满一整轮没有误报（用了 %u 个窗口，错误 %d %s）", steps, err, diag_strerror(err));
+        CHECK(ist.slice_total == run_items, "运行序列长度 = 表内 in_run 项数（%u vs %u）", ist.slice_total, run_items);
+        CHECK(ist.round_done == 1, "第 %u 个调度窗口收尾一整轮（slice_total=%u）", steps, ist.slice_total);
+        CHECK(ist.slice_pos == 0, "一轮结束后游标复位（slice_pos=%u / total=%u）", ist.slice_pos, ist.slice_total);
+        CHECK(ist.rounds >= 1u, "完成轮数计数 = %u", ist.rounds);
+
+        for (i2 = 0; i2 < n; i2++)
+        {
+            if (!tbl[ i2 ].in_run)
+            {
+                continue;
+            }
+            if ((diag_item_stat_at(i2, &stat) == 0) && (stat.runs >= 1u) && (stat.errors == 0u))
+            {
+                covered++;
+            }
+        }
+        CHECK(covered == run_items, "一整轮覆盖全部运行期时间片（%u/%u）", covered, run_items);
+        CHECK(ist.overrun == 0, "整轮推进没有一次超出时间窗（overrun=%llu）", (unsigned long long)ist.overrun);
+        CHECK(ist.max_span_us <= 2000u, "最大单窗口 %llu us 不超过配置窗口 2000 us",
+              (unsigned long long)ist.max_span_us);
+        CHECK(diag_sim_run_writes() == 0, "整轮运行期对外设写次数 = %llu（必须为 0）",
+              (unsigned long long)diag_sim_run_writes());
+
+        /* I2 重复上电幂等：带滚动基准的功能项（ECC 计数 / HPET 比对 / PWM 环回）
+           必须在上电时复位基准，否则第二次上电会拿上一轮的采样做差而误报 */
+        err = boot_modelled_board(&port, board, 0u, NULL);
+        CHECK(err == 0, "同一块板第二次上电仍然通过（滚动基准已复位，首错 %d %s）", err, diag_strerror(err));
+        fp2 = table_fingerprint();
+        (void)diag_item_table(&n2);
+        CHECK(n2 == n, "第二次上电时间片数不变（%u -> %u）", n, n2);
+        CHECK(fp1 == fp2, "第二次上电的片名/类别/阶段归属/标称耗时逐项一致（指纹 0x%08x）", fp2);
+
+        /* I3 时间窗预算的下界行为：窗口比多数单片标称耗时还小时，
+           调度必须"每窗至少推进一片"（不能原地空转），并且把超窗如实记下来 */
+        memset(&sc, 0, sizeof(sc));
+        sc.window_us           = 60u;
+        sc.ram_bytes_per_slice = 512u;
+        sc.rom_bytes_per_slice = 4096u;
+        sc.group_mask          = DIAG_GRP_ALL;
+        sc.board               = board;
+        err                    = diag_init(&port, &sc);
+        CHECK(err == 0, "极小时间窗仍可装载：预算是运行期观测项，不是参数错误");
+        diag_run_status(&ist);
+        for (win = 0; win < 20u; win++)
+        {
+            pos_before = ist.slice_pos;
+            err        = diag_run_step();
+            diag_run_status(&ist);
+            if ((ist.slice_pos != pos_before) || (ist.round_done != 0))
+            {
+                advanced++;
+            }
+            if (err != 0)
+            {
+                break;
+            }
+        }
+        CHECK(err == 0, "极小时间窗下连续 20 个窗口未误报（第 %u 个窗口错误 %d %s）", win, err, diag_strerror(err));
+        CHECK(advanced == 20, "每个窗口都至少推进一个时间片（推进 %d/20）", advanced);
+        CHECK(ist.overrun > 0, "窗口不够用时超窗被如实记账（overrun=%llu）", (unsigned long long)ist.overrun);
+        printf("\n");
+    }
+
+    /* ---- J. 错误码表自洽：每个码都要有可读描述，否则现场只看到裸数字（对应「错误码清单」表）---- */
+    printf("== J. 错误码描述覆盖 ==\n");
+    {
+        int code, missing = 0;
+
+        CHECK(strcmp(diag_strerror(0), "no error") == 0, "0 号描述为 no error（实际 %s）", diag_strerror(0));
+        for (code = 1; code < ERR_END; code++)
+        {
+            if (strcmp(diag_strerror(code), "unknown diagnostic error") == 0)
+            {
+                printf("  缺描述的错误码：%d\n", code);
+                missing++;
+            }
+        }
+        CHECK(missing == 0, "全部 %d 个错误码都有可读描述（缺 %d 个）", (int)ERR_END - 1, missing);
+        CHECK(strcmp(diag_strerror(ERR_END), "unknown diagnostic error") == 0, "上溢码回落 unknown，不越界读表");
+        CHECK(strcmp(diag_strerror(-1), "unknown diagnostic error") == 0, "负数码回落 unknown，不越界读表");
         printf("\n");
     }
 

@@ -2,6 +2,8 @@
 #
 #   make -f Makefile.host          仅编译
 #   make -f Makefile.host test     编译并运行 main/main.c 里的全部断言，全绿返回 0
+#   make -f Makefile.host san      ASan + UBSan 构建并运行（越界/悬垂/未定义行为回归）
+#   make -f Makefile.host strict   逐文件 -Wshadow -Wconversion -Wsign-conversion 编译，口径为零告警
 #   make -f Makefile.host clean
 #
 # 目标机静态库请用 CMake（需要 loongarch64-gnu-elf 工具链）：
@@ -14,8 +16,9 @@ SRCS    := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.
            port/host/diag_sim.c $(wildcard port/host/sim/*.c) \
            port/board_template_conf.c main/main.c
 TARGET  := $(BUILD)/diag_demo
+STRICT  := -Wshadow -Wconversion -Wsign-conversion -Wpointer-arith
 
-.PHONY: all test clean
+.PHONY: all test san strict clean
 
 all: $(TARGET)
 
@@ -26,6 +29,23 @@ $(TARGET): $(SRCS) $(wildcard include/diaglib/*.h) src/diag_groups.h src/feat/di
 
 test: $(TARGET)
 	@./$(TARGET)
+
+san: $(BUILD)/diag_san
+	@ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/diag_san | tail -2
+
+$(BUILD)/diag_san: $(SRCS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(SRCS)
+
+# 严格口径：裸机代码里的隐式窄化最容易变成地址/数值截断，单独一轮零告警才算过
+strict:
+	@mkdir -p $(BUILD)/strict && rm -f $(BUILD)/strict/warn.log
+	@for f in $(SRCS); do \
+	  $(CC) -std=gnu11 -O2 -Wall -Wextra $(STRICT) -DDIAG_HOST_SIM \
+	        -Iinclude -Iinclude/diaglib -Isrc -c $$f \
+	        -o $(BUILD)/strict/$$(basename $$f).o 2>>$(BUILD)/strict/warn.log || exit 1; \
+	done
+	@echo "严格编译告警：$$(grep -c 'warning:' $(BUILD)/strict/warn.log) 条"
 
 clean:
 	@rm -rf $(BUILD)
