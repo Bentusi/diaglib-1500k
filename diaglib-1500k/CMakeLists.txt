@@ -5,9 +5,13 @@ project(diaglib_1500k C ASM)
 # diaglib-1500k：LS2K1500 自诊断库（独立构建，不依赖 MCI3R_AMC01 的驱动/应用目录）
 #
 # 两种构建：
-#   1) 目标机静态库（默认）
-#        cmake -S . -B build-arm && cmake --build build-arm
-#      产物 build-arm/libdiag1500k.a，供 loongarch64-gnu-elf 工程链接。
+#   1) 目标机静态库（默认；交付环境用龙芯 loongarch64-gnu-elf 工具链）
+#        cmake -S . -B build-arm -DCMAKE_C_COMPILER=<cross>-gcc -DCMAKE_ASM_COMPILER=<cross>-gcc
+#        cmake --build build-arm
+#      本机（Arch Linux）已装 extra 仓库的 loongarch64-linux-gnu-{gcc,binutils,glibc}，可直接：
+#        cmake -S . -B build-loongarch -DCMAKE_C_COMPILER=loongarch64-linux-gnu-gcc \
+#              -DCMAKE_ASM_COMPILER=loongarch64-linux-gnu-gcc && cmake --build build-loongarch
+#      产物 build-*/libdiag1500k.a，供 loongarch64-gnu-elf 工程链接。
 #   2) 主机模拟自检（无板卡时验证调度与只读约束）
 #        cmake -S . -B build-host -DDIAG_HOST_SIM=ON && cmake --build build-host
 #      产物 build-host/diag_demo，直接运行（演示 + 断言）。
@@ -54,15 +58,30 @@ else()
         ${CMAKE_CURRENT_SOURCE_DIR}/src/asm/conf_reg_diag.S)
 
     target_include_directories(diag1500k PUBLIC ${DIAG_INC})
+    # 源码里既有 <diaglib/xx.h> 也有 "xx.h" 两种包含写法，与主机模拟构建一致补上 include/ 顶层
+    target_include_directories(diag1500k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_include_directories(diag1500k PRIVATE ${DIAG_SRC_DIR}) # periph 文件引用 diag_groups.h
     # -nostdinc 会把 stddef.h/stdarg.h 这类自述头也挡掉，显式补回编译器自带的那一份
     execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=include
                     OUTPUT_VARIABLE DIAG_CC_FREESTANDING_INC
                     OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(DIAG_CC_FREESTANDING_INC)
-        target_include_directories(diag1500k PRIVATE ${DIAG_CC_FREESTANDING_INC})
+        # 该目录与编译器隐式搜索路径重名，CMake 会把它从 -I 里去掉，配合 -nostdinc 后
+        # stdint.h 反而找不到；用 SHELL: 原始选项绕过 CMake 的去重。
+        target_compile_options(diag1500k PRIVATE "SHELL:-I ${DIAG_CC_FREESTANDING_INC}")
     endif()
+    # string.h 等 libc 声明来自工具链 sysroot（龙芯 gnu-elf 工具链内置 newlib；本机用
+    # loongarch64-linux-gnu-glibc 头文件替代，只编译声明、不链接）。有则补，无则保持原状。
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -print-sysroot
+                    OUTPUT_VARIABLE DIAG_CC_SYSROOT
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    foreach(DIAG_SYSROOT_INC "usr/include" "include")
+        if(DIAG_CC_SYSROOT AND IS_DIRECTORY "${DIAG_CC_SYSROOT}/${DIAG_SYSROOT_INC}")
+            target_compile_options(diag1500k PRIVATE "SHELL:-isystem ${DIAG_CC_SYSROOT}/${DIAG_SYSROOT_INC}")
+        endif()
+    endforeach()
     # 业务方只需再提供 diag_port_t 的四个回调，不再需要把驱动头文件塞给诊断库
+    separate_arguments(DIAG_C_FLAGS) # 整串会被当成单个 -march 取值，必须拆成列表
     target_compile_options(diag1500k PRIVATE ${DIAG_C_FLAGS})
     target_compile_options(diag1500k PRIVATE -pthread)
     set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/asm/inst_diag.S

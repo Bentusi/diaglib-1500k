@@ -53,7 +53,7 @@ uint32_t calCrc32Append(uint32_t init, const uint8_t *s, uint32_t len)
 
     for (uint32_t i = 0; i < len; i++)
     {
-        crc = crc32Table_le[(crc ^ s[ i ]) & 0xff] ^ (crc >> 8);
+        crc = crc32Table_le[ (crc ^ s[ i ]) & 0xff ] ^ (crc >> 8);
     }
 
     return crc;
@@ -61,8 +61,8 @@ uint32_t calCrc32Append(uint32_t init, const uint8_t *s, uint32_t len)
 
 uint32_t crc32_compute_uint64_array(const uint64_t *data, uint32_t length, uint32_t skip)
 {
-    uint32_t crc   = 0xFFFFFFFFu;
-    uint32_t total = length * 8u;
+    uint32_t       crc   = 0xFFFFFFFFu;
+    uint32_t       total = length * 8u;
     const uint8_t *bytes = (const uint8_t *)data;
 
     for (uint32_t i = 0; i < length; i++)
@@ -74,9 +74,7 @@ uint32_t crc32_compute_uint64_array(const uint64_t *data, uint32_t length, uint3
 #if defined(__loongarch_crc) || (defined(DIAG_CRC_USE_LOONGARCH_INSN) && DIAG_CRC_USE_LOONGARCH_INSN)
         /* LoongArch 专用 CRC 指令：逐 8 字节累加 */
         uint64_t value = data[ i ];
-        __asm__ __volatile__("crc.w.d.w %[crc], %[value], %[crc]\n"
-                             : [ crc ] "+r"(crc)
-                             : [ value ] "r"(value));
+        __asm__ __volatile__("crc.w.d.w %[crc], %[value], %[crc]\n" : [crc] "+r"(crc) : [value] "r"(value));
 #else
         /* 可移植退化路径：按字节查表，效果等价（只要同一构建内自洽） */
         crc = calCrc32Append(crc, bytes + (i * 8u), 8u);
