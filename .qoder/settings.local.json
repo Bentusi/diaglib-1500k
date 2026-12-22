@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(head -40 /home/wei/Projects/mci/diaglib-1500k/main/main.c; ls /home/wei/Projects/mci/diaglib-1500k/src/feat /home/wei/Projects/mci/diaglib-1500k/src/periph /home/wei/Projects/mci/diaglib-1500k/port/host/sim)"
+    ]
+  }
+}
