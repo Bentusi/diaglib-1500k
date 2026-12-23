@@ -1,19 +1,11 @@
 /**************************************************************************************************
- * Filename:   main.c
- * Purpose:    diaglib-1500k 演示 + 回归自检（主机模拟，无需 2K1500 板卡即可跑通全流程）。
- *
- *             演示的调用序列就是真实工程里的调用序列：
- *               1) 组装 diag_port_t（时钟/临界区/日志 + RAM/ROM 诊断工作区）——
- *                  本文件用 port/host/diag_sim.c 的模型地址替代，板端改填独占段与 CSR 读写，
- *                  见 port/diag_port_template.c；
- *               2) 组装 diag_config_t（时间窗、分片粒度、参与分组）+ 板级配置
- *                  diag_board_conf_t（通道裁剪、写许可、扩展诊断前提）——
- *                  本文件 F 段用 MCI3R AMC01（MCC201）主控板的参考表，新板卡照抄改数值；
- *               3) diag_init() -> 上电阶段 diag_boot_diag() 一次性全量；
- *               4) 主控周期空闲钩子里 diag_run_step() 分片推进（板端对应 tmIdleTaskHook，
- *                  替换原 diagHardwareCycle()）；
- *               5) 运行期故障：diag_run_step() 返回错误码 + infoSetDiagError 分级上报，
- *                  并持续核对 st.overrun 与 diag_write_blocked_count() 是否仍为 0。
+ * Filename:   test_main.c
+ * Purpose:    diaglib-1500k 主机模拟回归测试用例（原 main.c 的全部断言与故障注入用例）。
+ *             应用示例已拆分到 main_host.c（主机模拟应用）与 main_board.c（板端应用），
+ *             本文件只负责在无板卡环境下证明库的行为与硬约束：
+ *             1) 用 port/host/diag_sim.c 的模型地址代替板端 port、用板级参考表驱动时间片；
+ *             2) 断言上电全诊断、运行期只读分片、写门禁、工作区恢复、故障注入、
+ *                板级能力协商、接口误用拒绝、调度完整性与错误码覆盖。
  *
  *             校验的硬约束（任一不满足即视为库的缺陷，不是演示失败）：
  *               1) 运行阶段对外设写次数为 0（硬件模型独立计数）；
@@ -29,7 +21,7 @@
  *               8) 一整轮的每个运行期时间片都必须真的被执行到，重复上电幂等（I 段）；
  *               9) 每个错误码都要有可读描述，越界码不得越界读表（J 段）。
  *
- * build:      make -f Makefile.host test  /  ./build-host/diag_demo
+ * build:      make -f Makefile.host test  /  ./build-host/diag_test
  *             回归另两轮：make -f Makefile.host san（ASan+UBSan）、make -f Makefile.host strict（窄化告警）
  *             或 cmake -S . -B build-host -DDIAG_HOST_SIM=ON && cmake --build build-host
  * 合同需求:   需求验收演示：A/B/C/D/F 段覆盖 R2.1~R2.3、R3.1、R5.1；G 段覆盖 R1.2/R4.1/R4.2/R5.2/R6.2/R7.2/R7.3/R8.2/R8.3/R9.2/R10.2/R11.2/R12.2 的数据回环与故障注入；H 段验证交付-2 的移植接口契约（非法配置一律被拒），I 段验证交付-1 的调度契约（一轮全覆盖 + 时间窗预算）；J 段验证对外错误码表自洽

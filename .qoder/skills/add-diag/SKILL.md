@@ -16,7 +16,7 @@ Work through these steps in order; every deliverable is mandatory.
 2. **Host sim model** (required so the check runs without a board)
    - Add/extend a device model in `diaglib-1500k/port/host/sim/sim_<dev>.c` following `sim_dev.h`; it must independently count register writes.
 
-3. **Tests in `diaglib-1500k/main/main.c`**
+3. **Tests in `diaglib-1500k/main/test_main.c`**
    - Prove both directions: healthy path passes, and fault injection fails with the correct `ERR_*` code (G-section pattern).
    - Keep hard-constraint assertions green: zero run-phase peripheral writes, zero window overruns, RAM workspace restored.
    - Run: `make -C diaglib-1500k -f Makefile.host test` — must exit 0.

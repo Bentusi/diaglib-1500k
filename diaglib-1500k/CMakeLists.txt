@@ -12,9 +12,10 @@ project(diaglib_1500k C ASM)
 #        cmake -S . -B build-loongarch -DCMAKE_C_COMPILER=loongarch64-linux-gnu-gcc \
 #              -DCMAKE_ASM_COMPILER=loongarch64-linux-gnu-gcc && cmake --build build-loongarch
 #      产物 build-*/libdiag1500k.a，供 loongarch64-gnu-elf 工程链接。
-#   2) 主机模拟自检（无板卡时验证调度与只读约束）
+#   2) 主机模拟自检/应用（无板卡时验证调度与只读约束）
 #        cmake -S . -B build-host -DDIAG_HOST_SIM=ON && cmake --build build-host
-#      产物 build-host/diag_demo，直接运行（演示 + 断言）。
+#      产物 build-host/diag_test（回归用例，全绿返回 0）与 build-host/diag_host_app（主机应用示例）。
+#      板端应用 main/main_board.c 随目标机工程（port/diag_port_template.c + libdiag1500k.a）编译。
 # =================================================================================================
 
 option(DIAG_HOST_SIM "构建主机模拟自检程序（不编译 LoongArch 汇编）" OFF)
@@ -35,15 +36,26 @@ if(DIAG_HOST_SIM)
     endif()
 
     file(GLOB DIAG_SIM_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/host/sim/*.c")
-    add_executable(diag_demo
+    set(DIAG_HOST_COMMON_SRCS
         ${DIAG_SRCS}
         ${CMAKE_CURRENT_SOURCE_DIR}/port/host/diag_sim.c
         ${DIAG_SIM_SRCS}
-        ${CMAKE_CURRENT_SOURCE_DIR}/port/board_template_conf.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/main/main.c)
+        ${CMAKE_CURRENT_SOURCE_DIR}/port/board_template_conf.c)
+
+    # 回归用例（原 main.c 的全部断言与故障注入）
+    add_executable(diag_test
+        ${DIAG_HOST_COMMON_SRCS}
+        ${CMAKE_CURRENT_SOURCE_DIR}/main/test_main.c)
     # -Wall -Wextra 与主控工程一致；-Wno-unused-parameter 关掉端口包装的大量占位形参
-    target_compile_options(diag_demo PRIVATE -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM)
-    target_include_directories(diag_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${DIAG_INC} ${DIAG_SRC_DIR})
+    target_compile_options(diag_test PRIVATE -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM)
+    target_include_directories(diag_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${DIAG_INC} ${DIAG_SRC_DIR})
+
+    # 主机应用示例：上电全范围诊断 + 运行期周期诊断
+    add_executable(diag_host_app
+        ${DIAG_HOST_COMMON_SRCS}
+        ${CMAKE_CURRENT_SOURCE_DIR}/main/main_host.c)
+    target_compile_options(diag_host_app PRIVATE -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM)
+    target_include_directories(diag_host_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${DIAG_INC} ${DIAG_SRC_DIR})
 else()
     # 目标机：与 MCI3R_AMC01 用同一套工具链与选项，避免 ABI 不一致
     set(DIAG_C_FLAGS_DEFAULT "-march=loongarch64 -mstrict-align -O0 -Wall -Wextra -nostdinc -ffreestanding")
