@@ -26,7 +26,7 @@ static reg_t emmc_reg[] = {
     /* 低 10 位是运行期可调分频，不参与周期比对；bit31 才是必须保持的开关位 */
     {"emmc_pre", 0x80000002, 0x004, 0x0000000080000000, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"emmc_cmd_arg", 0x00000000, 0x008, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
-    {"emmc_cmd_con", 0x00000000, 0x00c, 0x000000000007f7ff, 32, INIT_VALUE | READ_WRITE, 0},
+    {"emmc_cmd_con", 0x00000000, 0x00c, 0x000000000007f7ff, 32, INIT_VALUE | KEEP_RO, 0}, /* 命令寄存器：同 sdi_cmd_con，写模板会触发真实命令 */
     {"emmc_cmd_sta", 0x000000ff, 0x010, 0x0000000000007fff, 32, NO_NEED_DIAG, 0},
     {"emmc_rsp0", 0x00000000, 0x014, 0x00000000ffffffff, 32, INIT_VALUE, 0},
     {"emmc_rsp1", 0x00000000, 0x018, 0x00000000ffffffff, 32, INIT_VALUE, 0},

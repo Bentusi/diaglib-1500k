@@ -211,6 +211,7 @@ static int slice_rom(uint64_t arg, diag_phase_t phase);
  *
  * 表中各项的顺序不是随便排的：
  *   - reg_baseline 必须先于所有外设项，先记录“业务接管前”的寄存器初值；
+ *     diag_boot_diag 收尾时还会再重采一次，运行期比对以收尾基准为准；
  *   - gen_reg/inst 只碰 CPU 通用寄存器和运算单元，放在外设之前，出错也不影响外设状态；
  *   - conf_reg_baseline 与 conf_reg 相邻：先只读采集配置寄存器参照值，再在后续检查中
  *     与之比较，避免把写型测试造成的临时值当成基准；
@@ -889,6 +890,12 @@ int diag_boot_diag(void)
             }
         }
     }
+
+    /* 上电写型自检全部结束后重采一次周期基准：表项基准 reg->value 若只靠队首的
+     * reg_baseline 片，采集时刻与外设写测试/恢复之间存在间隔，板端实测（2026-12）
+     * 出现过基准与运行期首读不一致的持续误报。以"上电诊断收尾时的真实寄存器状态"
+     * 为运行期基准，真实故障仍由上电阶段上报，运行期只负责发现其后的漂移。 */
+    (void)diag_reg_baseline_capture_all();
 
     /* 全量之后 RAM 转入分片模式，当前位置复位；此后阶段固定为 RUN，写保护生效。 */
     g_diag.ram.mdb.mode       = ST_CYCLE_MODE;

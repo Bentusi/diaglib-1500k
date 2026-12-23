@@ -62,7 +62,7 @@ typedef struct
     uint64_t mask;      /* 比较位 */
     uint32_t bitwidth;  /* 8/16/32/64，其它值判为表错误（ERR_TYPE_BIT_WIDTH） */
     uint32_t need_diag; /* INIT_VALUE|READ_WRITE|CYCLE_READ|READ_ONLY|KEEP_RO */
-    uint64_t value;     /* 周期基准快照（由 diag_reg_baseline_capture 写入） */
+    uint64_t value;     /* 周期基准快照：采集时同步写入仅供单通道组调试查看；比对以 diag_reg_diag.c 的按地址槽表为准（多通道共用一张表时互不覆盖） */
 } reg_t;
 
 /* 一类外设（可按通道展开）的寄存器组 */
@@ -124,7 +124,7 @@ int diag_reg_group_has_cycle_read(const char *group_name);
  */
 int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_phase_t phase);
 
-/* 抓取一组寄存器的周期基准（纯读），写入各项 reg->value */
+/* 抓取一组寄存器的周期基准（纯读），按寄存器地址存入槽表，并同步各项 reg->value */
 int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt);
 
 /* 抓取全部外设（含全部通道）的周期基准 */

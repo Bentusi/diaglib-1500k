@@ -95,6 +95,69 @@ static int width_of_bits(uint32_t bitwidth, uint32_t *width)
     }
 }
 
+/* ---- 周期基准的按地址存储 ----
+ * 一张描述表被该组的全部通道共用（如 uart 11 通道同用 uart_reg），基准若写进
+ * 表项自身的 value 字段，多通道会互相覆盖（2026-12 板端首测实锤：uart0 IER 拿
+ * uart10 的基准做比较，每轮误报）。这里改以寄存器绝对地址为键，在固定容量的
+ * 槽表里按通道各存一份；槽表只在上电采集时写入，运行期只查不写。
+ * 地址经 TO_UNCAC 变换后恒非 0，用 0 表示空槽。找不到基准 = 该项尚未采集，
+ * 跳过比对（宁可少查，不拿别的通道的值误判）。
+ */
+#define REG_BASELINE_SLOTS (1024) /* 覆盖 23 组全部 CYCLE_READ 行 × 各通道数，留约 4 倍余量 */
+
+typedef struct
+{
+    uint64_t addr; /* 0 = 空槽 */
+    uint64_t val;
+} reg_baseline_t;
+
+static reg_baseline_t g_reg_baselines[ REG_BASELINE_SLOTS ];
+
+static uint32_t reg_baseline_slot(uint64_t addr)
+{
+    uint64_t h = (addr >> 4) ^ (addr >> 28);
+    return (uint32_t)(h & (REG_BASELINE_SLOTS - 1));
+}
+
+/* 写入/覆盖某地址的基准；槽位线性探测，表满时记日志放弃（不应发生，容量按 4 倍余量取）。 */
+static void reg_baseline_put(uint64_t addr, uint64_t val)
+{
+    uint32_t i = reg_baseline_slot(addr);
+
+    for (uint32_t n = 0; n < REG_BASELINE_SLOTS; n++)
+    {
+        reg_baseline_t *e = &g_reg_baselines[ (i + n) & (REG_BASELINE_SLOTS - 1) ];
+        if ((e->addr == 0) || (e->addr == addr))
+        {
+            e->addr = addr;
+            e->val  = val;
+            return;
+        }
+    }
+    DIAG_LOG("diag: baseline table full, addr=0x%lx dropped\r\n", addr);
+}
+
+/* 查某地址的基准；返回 0 表示没有采集过。 */
+static int reg_baseline_get(uint64_t addr, uint64_t *val)
+{
+    uint32_t i = reg_baseline_slot(addr);
+
+    for (uint32_t n = 0; n < REG_BASELINE_SLOTS; n++)
+    {
+        const reg_baseline_t *e = &g_reg_baselines[ (i + n) & (REG_BASELINE_SLOTS - 1) ];
+        if (e->addr == 0)
+        {
+            return 0;
+        }
+        if (e->addr == addr)
+        {
+            *val = e->val;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* ---- 寄存器级诊断 ---- */
 
 /**
@@ -146,19 +209,28 @@ int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_p
             /*
              * 运行阶段：唯一允许的项是“与基准比对”，全程只读。
              * 只有标了 CYCLE_READ 的条目才检查；用 mask 过滤掉不关心/易变位，
-             * 比较对象是上电时 capture 写入 reg->value 的基准值。
+             * 比较对象是上电时按寄存器地址采集的基准（多通道各存各的）。
              */
             if (!NEED_CYCLE_READ_DIAG(reg))
             {
                 continue;
             }
-            /* 只读一次并立即比对，不触发任何写操作。 */
-            v3 = reg_read_at(base_addr + reg->addr, width);
-            if ((v3 & reg->mask) != (reg->value & reg->mask))
             {
-                DIAG_LOG("diag: %s cycle read mismatch addr=0x%lx now=0x%lx base=0x%lx mask=0x%lx\r\n", reg->name,
-                         base_addr + reg->addr, v3, reg->value, reg->mask);
-                diag |= ERR_TYPE_CYCLE_READ;
+                uint64_t vbase = 0;
+                uint64_t addr  = base_addr + reg->addr;
+
+                if (reg_baseline_get(addr, &vbase) == 0)
+                {
+                    continue; /* 没采过基准：不参与比对，避免拿表初始值误判 */
+                }
+                /* 只读一次并立即比对，不触发任何写操作。 */
+                v3 = reg_read_at(addr, width);
+                if ((v3 & reg->mask) != (vbase & reg->mask))
+                {
+                    DIAG_LOG("diag: %s cycle read mismatch addr=0x%lx now=0x%lx base=0x%lx mask=0x%lx\r\n", reg->name,
+                             addr, v3, vbase, reg->mask);
+                    diag |= ERR_TYPE_CYCLE_READ;
+                }
             }
             continue;
         }
@@ -243,9 +315,10 @@ int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_p
 /* ---- 周期基准 ---- */
 
 /*
- * 采集一组寄存器的周期比对基准：只读 CYCLE_READ 且已确认的条目，把当前读回值
- * 存入 reg->value（描述表本身是可写的静态表，承载基准）。未标 CYCLE_READ 的条目
- * 不采，避免把没用的值写进表里；位宽非法时记 ERR_TYPE_BIT_WIDTH 并继续其余条目。
+ * 采集一组寄存器的周期比对基准：只读 CYCLE_READ 且已确认的条目，把当前读回值按
+ * 寄存器绝对地址写入槽表（一张表多通道共用时各通道互不覆盖）。reg->value 同步
+ * 更新仅供单通道组调试查看，运行期比对一律走槽表。未标 CYCLE_READ 的条目不采，
+ * 避免把没用的值写进表里；位宽非法时记 ERR_TYPE_BIT_WIDTH 并继续其余条目。
  * 本函数完全只读，不改变外设状态；返回 0 或位宽错误码。
  */
 int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt)
@@ -266,8 +339,9 @@ int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_c
             diag |= ERR_TYPE_BIT_WIDTH;
             continue;
         }
-        /* 把当前值写成运行期基准；之后 peripheral_diag 的 CYCLE_READ 分支会与它比较。 */
+        /* 按地址记运行期基准；之后 peripheral_diag 的 CYCLE_READ 分支按同一地址查槽比较。 */
         reg->value = reg_read_at(base_addr + reg->addr, width);
+        reg_baseline_put(base_addr + reg->addr, reg->value);
     }
 
     return diag;

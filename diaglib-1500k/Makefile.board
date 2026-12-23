@@ -2,7 +2,7 @@
 #
 #   make -f Makefile.board                        编译并链接板端 ELF 与 BIN（默认输出 build-board/）
 #   make -f Makefile.board CROSS_COMPILE=loongarch64-linux-gnu-   指定交叉工具链前缀
-#   make -f Makefile.board BOARD_RAM_BASE=0x9000000000200000 BOARD_RAM_SIZE=0x200000
+#   make -f Makefile.board BOARD_RAM_BASE=0x9000000000800000 BOARD_RAM_SIZE=0x200000
 #   make -f Makefile.board clean
 #
 # 默认使用 port/board/ 下的极简裸机运行层（启动入口 + UART0 打印 + 最小内存函数 + 链接脚本），
@@ -34,7 +34,9 @@ BOARD_BSP_DIR  ?= port/board
 BOARD_INCLUDES ?= -I$(BOARD_BSP_DIR)
 BOARD_SRCS     ?= $(BOARD_BSP_DIR)/board_start.S $(BOARD_BSP_DIR)/board_runtime.c
 BOARD_LDS      ?= $(BOARD_BSP_DIR)/board.lds
-BOARD_RAM_BASE ?= 0x9000000000200000
+# 默认 0x9000000000800000：2026-12 1500 板实测，0x200000 与 bootloader 代码/数据段
+# 重叠导致程序无输出；集成前仍需与本工程内存图核对，确保 2MB 区间完全空闲。
+BOARD_RAM_BASE ?= 0x9000000000800000
 BOARD_RAM_SIZE ?= 0x200000
 
 LIB_SRCS   := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c) \

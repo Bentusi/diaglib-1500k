@@ -1,7 +1,7 @@
 /**************************************************************************************************
  * Filename:   board.lds
  * Purpose:    板端极简程序链接脚本：把代码、只读数据、数据、bss、诊断 RAM 工作区和栈
- *             放进同一段连续 RAM。链接地址默认 0x9000000000200000，可通过链接参数
+ *             放进同一段连续 RAM。链接地址默认 0x9000000000800000（2026-12 板测确认需与 bootloader 错开，0x200000 处有冲突），可通过链接参数
  *             --defsym=BOARD_RAM_BASE=... 覆盖；RAM 总长由 BOARD_RAM_SIZE 控制。
  *
  *             段落约定（与 port/diag_port_template.c 对应）：
@@ -14,7 +14,7 @@
 OUTPUT_ARCH(loongarch)
 ENTRY(_start)
 
-PROVIDE(BOARD_RAM_BASE = 0x9000000000200000);
+PROVIDE(BOARD_RAM_BASE = 0x9000000000800000);
 PROVIDE(BOARD_RAM_SIZE = 0x200000);
 
 PHDRS

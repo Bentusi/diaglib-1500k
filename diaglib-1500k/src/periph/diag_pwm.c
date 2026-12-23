@@ -26,7 +26,7 @@
 static reg_t pwm_reg[] = {
     {"low_buffer", 0x00000000, 0x0004, 0x00000000ffffffff, 32, READ_WRITE, 0},
     {"full_buffer", 0x00000000, 0x0008, 0x00000000ffffffff, 32, READ_WRITE, 0},
-    {"ctrl", 0x00000000, 0x000c, 0x00000000000007f9, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"ctrl", 0x00000000, 0x000c, 0x00000000000007b9, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* bit6 板测写不进（疑为状态/保留位），暂移出比较 [待手册核对] */
     {"in_count", 0x00000000, 0x0020, 0x00000000ffffffff, 32, NO_NEED_DIAG | UNCONFIRMED, 0},
     {"cap_ctrl", 0x00000000, 0x0024, 0x000000000000000fu, 32, NO_NEED_DIAG | UNCONFIRMED, 0},
 };

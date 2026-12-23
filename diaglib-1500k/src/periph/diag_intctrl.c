@@ -160,12 +160,13 @@ static reg_t ext_io_int_reg[] = {
     /* 扩展IO中断触发寄存器 */
     {"EXT_IOI_send", 0x0, 0x1140, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
 
-    /* 中断目标处理器核路由寄存器 */
+    /* 中断目标处理器核路由寄存器：路由表按中断号展开（0x1C00~0x1CFF），此处只采样
+     * 实际存在的 4 个处理器核（LS2K1500 为 4 核）对应的路由字节。2026-12 板端首测
+     * 修正：原先采样 Core254/255 这两个不存在的核，读回恒 0，初值自检必然误报。 */
     {"EXT_IOImap_Core0", 0x1, 0x1C00, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
     {"EXT_IOImap_Core1", 0x1, 0x1C01, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
     {"EXT_IOImap_Core2", 0x1, 0x1C02, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOImap_Core254", 0x1, 0x1CFE, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOImap_Core255", 0x1, 0x1CFF, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0}};
+    {"EXT_IOImap_Core3", 0x1, 0x1C03, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0}};
 #define EXT_IO_INT_REG_SIZE (sizeof(ext_io_int_reg) / sizeof(ext_io_int_reg[ 0 ]))
 
 /*

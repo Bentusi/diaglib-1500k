@@ -38,13 +38,13 @@
  */
 static reg_t gmac_reg[] = {
     /* DMA 控制寄存器：总线模式/描述符长度/流控等，运行期只比对固定配置项。 */
-    {"dma_bus_mode", 0x0000000000000000, 0x1000, 0x00000000007e00fe, 32, READ_WRITE | CYCLE_READ, 0},
+    {"dma_bus_mode", 0x0000000000000000, 0x1000, 0x00000000007e00fc, 32, READ_WRITE | CYCLE_READ, 0}, /* bit1 板测恒 0（硬连线），移出比较 [待手册核对] */
     {"dma_tx_poll_demand", 0x0000000000000000, 0x1004, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"dma_rx_poll_demand", 0x0000000000000000, 0x1008, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"dma_rx_desc_list", 0x0000000000000000, 0x100c, 0x00000000fffffff0, 32, READ_WRITE, 0},
     {"dma_tx_desc_list", 0x0000000000000000, 0x1010, 0x00000000fffffff0, 32, READ_WRITE, 0},
     {"dma_status", 0x0000000000000000, 0x1014, 0x000000000ff7ffff, 32, NO_NEED_DIAG, 0},
-    {"dma_op_mode", 0x0000000000000000, 0x1018, 0x0000000007f1ffde, 32, READ_WRITE, 0},
+    {"dma_op_mode", 0x0000000000000000, 0x1018, 0x0000000006f1ffde, 32, READ_WRITE, 0}, /* bit20 板测恒 1（硬连线），移出比较 [待手册核对] */
     {"dma_int_enable", 0x0000000000000000, 0x101c, 0x000000000001e7ff, 32, INIT_VALUE | READ_WRITE, 0},
     {"dma_missed_frame", 0x0000000000000000, 0x1020, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"dma_rx_int_watchdog", 0x0000000000000000, 0x1024, 0x00000000000000ff, 32, NO_NEED_DIAG, 0},

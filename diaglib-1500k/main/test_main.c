@@ -1194,10 +1194,12 @@ int main(void)
     /* ---- I. 运行序列完整性与重复执行一致性（交付-1 的调度规则）----
        H 段证明"坏配置进不来"，I 段证明"好配置跑得住"：
        一整轮的每个时间片都被执行到、重复上电建片逐项一致、时间窗不满足时既不卡死也不隐瞒。
-       本段分三步：
+       本段分五步：
          I1：跑满一整轮，确认每个运行期时间片都被执行到、无超窗、无写入；
          I2：对同一块板再次上电，确认时间片表逐项一致且滚动基准已复位不误报；
-         I3：把时间窗压到比单片还小，确认调度每窗至少推进一片并如实记录超窗。 */
+         I3：把时间窗压到比单片还小，确认调度每窗至少推进一片并如实记录超窗；
+         I4：钉死 PCI_ADDR 的 ECAM 槽位口径（配置头偏移 0x10 取 BAR0，2026-12 板端首测教训）；
+         I5：扰动多通道 CYCLE_READ 寄存器后重上电，验证上电收尾重采基准且运行期无周期误报。 */
     printf("== I. 运行序列完整性与重复执行一致性 ==\n");
     {
         const diag_board_conf_t *board = full_board();
@@ -1315,6 +1317,49 @@ int main(void)
         CHECK(advanced == 20, "每个窗口都至少推进一个时间片（推进 %d/20）", advanced);
         /* 既然窗口明显不够用，超窗计数就必须大于 0，证明库没有把超时藏起来。 */
         CHECK(ist.overrun > 0, "窗口不够用时超窗被如实记账（overrun=%llu）", (unsigned long long)ist.overrun);
+
+        /* I4 PCI_ADDR 口径钉死（2026-12 板端首测教训）：ECAM 槽位必须取配置头偏移
+           0x10（BAR0）而不是槽位开头（0x00 是厂商/设备 ID），语义与 mci 主控工程一致。
+           首版少加 0x10 导致所有走 PCI 窗口的外设寻址异常，此断言防止口径再次漂移。 */
+        CHECK(diag_pci_cfg_addr(2, 0) == 0x800000001a001010ULL, "PCI_ADDR 取 BAR0 偏移 0x10（dev=2,func=0）");
+        CHECK(diag_pci_cfg_addr(9, 0) == 0x800000001a004810ULL, "PCI_ADDR 根复合体槽位与板测日志地址一致（dev=9）");
+        CHECK(diag_pci_cfg_addr(0, 1) == 0x800000001a000110ULL, "PCI_ADDR 功能号位不参与设备号（dev=0,func=1）");
+
+        /* I5 上电收尾重采基准（板测误报回归）：bootloader/业务在上电诊断前把带
+           CYCLE_READ 的寄存器配成非默认值时，INIT_VALUE 会在上电阶段报一次初值错，
+           但运行期不得再因“基准≠真实值”对同一状态反复误报——上电诊断收尾会按真实
+           寄存器状态重采基准。这里把 uart0 IER 扰动为 0x5（板测 console 实际值），
+           预期：上电报 ERR_UART_REG_INIT_VAL，随后整轮运行期无 uart 周期误报。 */
+        {
+            diag_config_t mc;
+
+            diag_sim_seed();
+            diag_sim_wire_board(board);
+            diag_sim_fault_all(0);
+            diag_sim_force(TO_UNCAC(0x1fe001e0) + 0x1, 0x5); /* uart0 IER：引导已开启接收中断 */
+
+            memset(&mc, 0, sizeof(mc));
+            mc.window_us           = 2000u;
+            mc.ram_bytes_per_slice = 512u;
+            mc.rom_bytes_per_slice = 4096u;
+            mc.group_mask          = DIAG_GRP_ALL;
+            mc.board               = board;
+            err                    = diag_init(&port, &mc);
+            CHECK(err == 0, "I5 前置：扰动后仍能装载");
+            err = diag_boot_diag();
+            CHECK(err == ERR_UART_REG_INIT_VAL, "扰动 uart0 IER 后上电报初值错（实际 %d %s）", err, diag_strerror(err));
+
+            steps = 0;
+            do
+            {
+                err = diag_run_step();
+                steps++;
+                diag_run_status(&ist);
+            } while ((err == 0) && (ist.round_done == 0) && (steps < 400u));
+            CHECK(err == 0, "上电收尾重采基准后整轮运行无周期误报（跑 %u 窗，错误 %d %s，最近片 %s）", steps, err,
+                  diag_strerror(err), ist.last_item);
+        }
+
         printf("\n");
     }
 

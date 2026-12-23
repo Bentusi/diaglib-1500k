@@ -32,7 +32,7 @@ static reg_t des_reg[] = {
     {"des_key2_high", 0x01010101, 0x014, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
     {"des_data_low", 0x0, 0x018, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"des_data_high", 0x0, 0x01c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
-    {"des_command", 0x0, 0x020, 0x00000000ffffff07, 32, INIT_VALUE | READ_WRITE, 0},
+    {"des_command", 0x0, 0x020, 0x00000000ffffff07, 32, INIT_VALUE | KEEP_RO, 0}, /* 命令寄存器：写模板会真实触发 DES 操作，板测回读不符（自清位），改为只读比对 */
 };
 #define DES_REG_SIZE (sizeof(des_reg) / sizeof(des_reg[ 0 ]))
 

@@ -70,9 +70,20 @@ void diag_io_write_trace(uint64_t addr, uint32_t width, uint64_t val);
  */
 void diag_io_write_blocked(uint64_t addr, uint32_t width, uint64_t val);
 
+/*
+ * ECAM（Enhanced Configuration Access Mechanism，PCIe 扩展配置访问）槽位里 BAR0 寄存器
+ * 的地址：非缓存基址 0x1a000000 | dev<<11 | func<<8 | 0x10。
+ * 语义与 mci 主控工程的 PCI_ADDR 宏一致：取的是该设备/功能配置空间偏移 0x10（BAR0），
+ * 不是槽位开头（0x00 处是厂商/设备 ID）。2026-12 板端首测曾因少加 0x10 把设备 ID 当
+ * 基址用，所有走 PCI 窗口的外设寻址全部异常；本函数主机与板端共用，口径由回归钉死。
+ */
+static inline uint64_t diag_pci_cfg_addr(uint32_t dev, uint32_t func)
+{
+    return 0x800000001a000000ULL | (((uint64_t)dev) << 11) | (((uint64_t)func) << 8) | 0x10ULL;
+}
+
 /* ---- 后端：真实 MMIO ---- */
 #if !defined(DIAG_HOST_SIM)
-
 #define readq(x) (*(volatile uint64_t *)(uintptr_t)(x))
 #define readl(x) (*(volatile uint32_t *)(uintptr_t)(x))
 #define readw(x) (*(volatile uint16_t *)(uintptr_t)(x))
@@ -84,16 +95,14 @@ void diag_io_write_blocked(uint64_t addr, uint32_t width, uint64_t val);
 #define diag_raw_writeb(v, x) (*(volatile uint8_t *)(uintptr_t)(x) = (uint8_t)(v))
 
 /*
- * PCIe 配置空间基址：从 ECAM（Enhanced Configuration Access Mechanism，PCIe 扩展配置
- * 访问机制）基址 0x1a000000 的对应设备槽位读出实际配置空间基址。
- * 与工程原宏等价，但走受控读接口，避免裸指针常量在主机模拟环境崩溃。
- * 参数 dev/func 为 PCIe 设备号/功能号；返回的是按 8 字节对齐后的访问地址。
+ * PCIe 配置空间基址：从 ECAM 槽位的 BAR0（配置头偏移 0x10）读出该设备实际窗口基址，
+ * 按 8 字节对齐后返回。走受控读接口，避免裸指针常量在主机模拟环境崩溃。
+ * 参数 dev/func 为 PCIe 设备号/功能号。
  */
 static inline uint64_t diag_pci_addr(uint32_t dev, uint32_t func)
 {
-    volatile uint64_t *cfg = (volatile uint64_t *)(uintptr_t)(0x800000001a000000ULL | (((uint64_t)dev) << 11) |
-                                                           (((uint64_t)func) << 8));
-    return (uint64_t)(*cfg) & 0xFFFFFFFFFFFFFFF8ULL;
+    volatile uint64_t *bar0 = (volatile uint64_t *)(uintptr_t)diag_pci_cfg_addr((dev), (func));
+    return (uint64_t)(*bar0) & 0xFFFFFFFFFFFFFFF8ULL;
 }
 
 #define PCI_ADDR(dev, func) diag_pci_addr((dev), (func))
