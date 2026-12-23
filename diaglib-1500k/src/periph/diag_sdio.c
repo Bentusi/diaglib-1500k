@@ -5,6 +5,13 @@
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
  * 合同需求:   R12.1 SDIO 控制器配置自检（可插拔卡座视图）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
+ *
+ * 需求对应与硬件约束：
+ *   SDIO 通常对应可插拔卡座，与板载 eMMC 是独立硬件实例和独立能力项，所以单独
+ *   成表和协商。运行期基准只覆盖控制器开关、分频开关位、块大小、中断使能、
+ *   DLL/延迟参数等初始化后固定的配置；命令参数、响应、数据、状态随每次命令变化，
+ *   不参与基准。分频寄存器低 10 位允许运行期调整，比较范围只保留 bit31 开关位。
+ *   本项仅做寄存器级检查，真实卡读写由功能级诊断在 BOOT 阶段验证。
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -42,12 +49,14 @@ static reg_t sdio_reg[] = {
 };
 #define SDIO_REG_SIZE (sizeof(sdio_reg) / sizeof(sdio_reg[ 0 ]))
 
+/* SDIO 控制器基址：PCI 设备 28、功能 1；单实例，忽略通道号。 */
 static uint64_t sdio_base(uint64_t ch)
 {
     (void)ch;
     return PCI_ADDR(28, 1);
 }
 
+/* SDIO 寄存器诊断入口：交给统一引擎并映射为 SDIO 专属错误码。 */
 int diag_sdio_reg(uint64_t ch, diag_phase_t phase)
 {
     return diag_map_reg_err(peripheral_diag(sdio_base(ch), sdio_reg, SDIO_REG_SIZE, phase), ERR_SDIO_REG_INIT_VAL,

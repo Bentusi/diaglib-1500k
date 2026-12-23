@@ -6,7 +6,7 @@
  *
  *             对硬件/系统的设计要求（缺任一条该项从清单里跳过，记为缺失）：
  *               1) 板上必须有真实挂载的从设备，并在板级 i2c_slaves 清单里逐条给出：
- *                  总线号、7-bit 地址、"可写且回读值稳定"的探测寄存器、写入模板、回读掩码。
+ *                  总线号、7-bit 地址、"可写且回读值稳定"的探测寄存器、写入模板、回读比对位。
  *                  —— 探测寄存器必须选非易失性影响小的：状态/ID 寄存器通常只读，
  *                     配置寄存器写了会改行为；业主需提供清单，本项目按 EEPROM 类器件建模。
  *               2) BOOT 阶段该总线必须空闲（无其它主设备、无业务并发），否则一次探测事务
@@ -23,7 +23,7 @@
  *                   从 RXR 取回数据，ACK 控制由 EN/ACK 位给出。
  *             若本芯片的 I2C 控制器命令位与此不同，只需改下面的位定义与事务拼装，
  *             寄存器地址仍从芯片层表按名字取（CR/SR/TXR/RXR/CTR）。
- * 合同需求:   R9.2 I2C 控制器通信自检（对从设备的可读写探测寄存器做写模板-回读-掩码比对）
+ * 合同需求:   R9.2 I2C 控制器通信自检（对从设备的可读写探测寄存器做写模板-回读-比对位比较）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  **************************************************************************************************/
 
@@ -34,6 +34,8 @@
 #include "diaglib/errno_diag.h"
 
 /* ---- [待手册核对] LS2K1500 I2C 控制器位定义 ----
+ * 位定义来自 LS 系列 I2C（DesignWare 派生）常见定义，上板前需逐位与手册核对。
+ * 这里集中定义是为了核对时只改这一处，不影响事务流程和寄存器查询。
    下列位序按 LS 系列 I2C（DesignWare 派生）常见定义填写。上板前须与手册逐一核对：
    核对无误后可考虑把这些位序移到芯片层（src/periph/diag_i2c.c）以彻底解耦。 */
 #define I2C_CR_ENABLE  (0x01u) /* CTR/CR bit0：控制器使能 */
@@ -48,19 +50,25 @@
 #define I2C_PROBE_TRIES   (200u)
 #define I2C_PROBE_STEP_US (20u) /* 200×20us = 4ms，够 100kHz 下走完 4 字节事务 */
 
+/* 轮询回调上下文：保存 I2C 状态寄存器地址。 */
 typedef struct
 {
     uint64_t sr;
 } i2c_sr_ctx_t;
 
+/* 本次 BOOT 真正发起过事务的从设备个数（前提不足而跳过的不计入）。 */
 static uint32_t s_i2c_probed; /* 本次 BOOT 真正发起过事务的从设备个数（跳过的不计） */
 
+/* 读取状态寄存器，供 i2c_wait_idle 轮询总线忙闲使用。 */
 static uint64_t i2c_read_sr(void *ctx)
 {
     return readb(((i2c_sr_ctx_t *)ctx)->sr);
 }
 
-/* 等总线空闲：BUSY 与 TIP 都必须为 0 */
+/*
+ * 等待总线空闲：状态寄存器里的 BUSY（总线忙）与 TIP（事务进行中）都必须为 0。
+ * 有限次数轮询并以 step_us 间隔等待，超时返回 -1；不会无限等待卡死主控周期。
+ */
 static int i2c_wait_idle(uint64_t sr_addr)
 {
     i2c_sr_ctx_t ctx = { sr_addr };
@@ -69,7 +77,15 @@ static int i2c_wait_idle(uint64_t sr_addr)
                : -1;
 }
 
-/* 一轮"写探测寄存器 → 回读比对"。返回 0 通过，非 0 为该从设备故障。 */
+/*
+ * 对一个从设备做“写探测寄存器 → 读回比对”的一轮事务：
+ *   - 先按名字取该总线控制器寄存器地址，缺任一地址按禁用返回 0；
+ *   - 检查控制器是否已被板级初始化（使能位），未初始化则跳过（前提不足非错误）；
+ *   - 依次拼装写事务与读事务，每一步等待总线空闲并检查 NACK；
+ *   - 最后把回读值与写入模板按比对位比较，不一致报 ERR_I2C_FUNC；
+ *   - 不论事务成败，结束前都把原控制寄存器值写回，减少对业务的影响。
+ * 返回 0 通过或禁用，非 0 为该从设备故障错误码。
+ */
 static int i2c_probe_slave(const diag_i2c_slave_t *sl)
 {
     uint64_t ctr, cr, sr, txr, rxr;
@@ -86,16 +102,21 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
                  (unsigned long)sl->bus_ch);
         return 0; /* 禁用而非误判 */
     }
+    /* 控制器未初始化说明板级/引导还没接管该总线，按前提不足跳过而不是误报故障。 */
     if ((readb(ctr) & I2C_CR_ENABLE) == 0)
     {
         DIAG_LOG("diag: i2c bus%lu not initialised by board, probe skipped\r\n", (unsigned long)sl->bus_ch);
         return 0; /* 控制器未被业务/引导初始化：属板级前提未满足，不算诊断错误 */
     }
 
+    /* 保存原控制值并计数：本次确实尝试了一次硬件事务。 */
     cr_orig = readb(cr);
     s_i2c_probed++;
 
-    /* ---- 写事务：START, addr|W, reg, pattern, STOP ---- */
+    /*
+     * 写事务：START，发送 addr+写标志，再依次发送寄存器偏移和模板值，最后 STOP。
+     * 每发送一字节后等待控制器空闲并检查 NACK（从设备无应答/地址不对/总线异常）。
+     */
     writeb(sl->addr << 1, txr);
     writeb(I2C_CR_ENABLE | I2C_CR_START | I2C_CR_CMD | I2C_CR_STOP, cr);
     if ((i2c_wait_idle(sr) != 0) || ((readb(sr) & I2C_SR_NACK) != 0))
@@ -118,7 +139,10 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
-    /* ---- 读事务：START, addr|W, reg, RESTART, addr|R, read, STOP ---- */
+    /*
+     * 读事务：先写地址和寄存器偏移（设置从设备内部地址指针），再发 RESTART 与
+     * addr+读标志，最后从接收寄存器取回一个字节并 STOP。读失败同样恢复控制寄存器。
+     */
     writeb(sl->addr << 1, txr);
     writeb(I2C_CR_ENABLE | I2C_CR_START | I2C_CR_CMD, cr);
     if (i2c_wait_idle(sr) != 0)
@@ -145,6 +169,7 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
 
     writeb(cr_orig, cr);
 
+    /* 只比较探测寄存器中稳定可回读的位，避免把保留/易变位误判为故障。 */
     if ((readback & sl->mask) != (sl->pattern & sl->mask))
     {
         DIAG_LOG("diag: i2c bus%lu addr 0x%02x reg 0x%02x readback mismatch: got=0x%02lx exp=0x%02lx mask=0x%02lx\r\n",
@@ -154,6 +179,10 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
     return 0;
 }
 
+/*
+ * 前提检查：板级至少配置了一个 I2C 从设备，移植层有延时能力，且芯片层表中有
+ * 对应总线控制器的事务寄存器（至少 CR 可解析）。任一不满足则本项不建片。
+ */
 int diag_feat_i2c_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -176,6 +205,12 @@ int diag_feat_i2c_ready(void)
     return 0;
 }
 
+/*
+ * 功能执行入口：只在 BOOT 阶段执行（探测会占用总线发起真实事务）；运行阶段
+ * 直接返回 0。遍历板级从设备清单，遇到第一个失败立即返回错误码。
+ * 每个从设备的前提不足（寄存器缺失/控制器未初始化）在底层按禁用跳过，不中断
+ * 其他设备的探测。
+ */
 int diag_feat_i2c_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();
@@ -198,7 +233,7 @@ int diag_feat_i2c_exec(uint64_t arg, diag_phase_t phase)
     return 0;
 }
 
-/* 供主机自检核对：本次实际发起过事务的从设备个数 */
+/* 供主机自检核对：本次实际发起过事务的从设备个数（跳过的不计）。 */
 uint32_t diag_feat_i2c_probed(void)
 {
     return s_i2c_probed;

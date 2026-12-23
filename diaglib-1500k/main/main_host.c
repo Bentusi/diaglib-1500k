@@ -43,7 +43,7 @@
  * 上板时这两段内存由链接脚本的独占段提供（见 port/diag_port_template.c），
  * 主机环境用静态数组模拟。长度必须是 8 的倍数，RAM 区还需不小于单片上限。 */
 #define RAM_WS_BYTES (16u * 1024u) /* RAM 诊断工作区：上电全扫 + 运行期分片轮转 */
-#define ROM_WS_BYTES (8u * 1024u)  /* 常量区监测范围：上电建 CRC 基线，运行期只读比对 */
+#define ROM_WS_BYTES (8u * 1024u)  /* 常量区监测范围：上电建 CRC 基准，运行期只读比对 */
 
 /* 应用演示跑多少轮运行期诊断。实际产品通常长期运行，这里给有限轮数方便观察和退出。 */
 #define APP_RUN_ROUNDS (3u)
@@ -63,7 +63,7 @@ static uint8_t g_rom_ws[ ROM_WS_BYTES ];
  * 诊断开始前把工作区填成确定内容，原因有两点：
  *   1) RAM 工作区是库唯一允许改写的内存区（备份-改写-恢复）。先填入类似业务数据的图案，
  *      扫描和分片诊断才会在“有内容”的内存上验证恢复能力，而不是对着全 0 内存走过场；
- *   2) ROM 区在上电阶段会被算 CRC 作为基线，先填好内容再建基线，运行期比对才有意义。
+ *   2) ROM 区在上电阶段会被算 CRC 作为基准，先填好内容再建基准，运行期比对才有意义。
  * 板端的 RAM/ROM 区由链接脚本给出现有内容，不需要这一步。
  */
 static void fill_workspaces(void)
@@ -92,6 +92,12 @@ static void fill_workspaces(void)
  */
 static const diag_board_conf_t *app_board_conf(void)
 {
+    /*
+     * 外设裁剪：每行 组名、通道位图、BOOT 写许可。
+     * 注意 gmac/dma 把写许可设为 0：示例把它们当作已被业务占用的外设，
+     * 所以上电阶段不对其写模板；dma 的 version 仍带周期读标记，运行期继续只读比对。
+     * 其余出现在环回诊断里的 PWM/SPI/UART 必须允许 BOOT 写，否则功能项会因前提缺失禁用。
+     */
     static const diag_periph_conf_t periphs[] = {
         { "uart", 0x00000003u, 1u }, /* 板上只有 UART0/1，BOOT 允许写型自检 */
         { "spi",  0x00000001u, 1u }, /* 只有 SPI0 */
@@ -147,6 +153,12 @@ static const diag_board_conf_t *app_board_conf(void)
                                                      .write      = sim_media_write,
                                                      .read       = sim_media_read,
                                                      .delay_ms   = sim_media_delay_ms };
+    /*
+     * 板级配置总表：size/version 放在最前面供库校验结构版本（只能尾部追加字段）。
+     * 各项指针与计数必须成对填写；uart_comms 是一组“通道+工作模式”，
+     * 这里 UART0 做内部环回验证收发通路，UART1 只做运行期线路状态监测。
+     * 所有参数都是主机模拟值，真实板卡必须按原理图和驱动能力重填。
+     */
     static const diag_board_conf_t    board      = {
         .size          = sizeof(diag_board_conf_t),
         .version       = DIAG_BOARD_CONF_VERSION,
@@ -217,6 +229,11 @@ static void setup_config(diag_config_t *cfg, const diag_board_conf_t *board)
 }
 
 /* 打印 diag_init() 之后的时间片规划：让读者看清“上电跑哪些、运行期每轮跑哪些” */
+/*
+ * 打印时间片规划：in_boot=1 的片上电阶段执行，in_run=1 的片运行阶段每轮执行；
+ * 只上电（boot_only）的片通常是写型寄存器自检，运行阶段禁止执行。
+ * est_us 是调度器按访问次数和寄存器个数估算的预计耗时，仅用于规划参考。
+ */
 static void print_plan(void)
 {
     const diag_item_info_t *tbl;
@@ -240,12 +257,12 @@ static void print_plan(void)
             boot_only_cnt++;
         }
     }
-    printf("时间片规划：共 %u 片；上电阶段执行 %u 片（其中 %u 片仅上电），运行期每轮 %u 片，标称一轮 %u us\n", n,
+    printf("时间片规划：共 %u 片；上电阶段执行 %u 片（其中 %u 片仅上电），运行期每轮 %u 片，预计一轮 %u us\n", n,
            boot_cnt, boot_only_cnt, run_cnt, est_sum);
     printf("  （上电阶段会执行所有 in_boot=1 的片；运行阶段只执行 in_run=1 的片，并且严格只读）\n");
     for (i = 0; i < n; i++)
     {
-        printf("  - %-18s 上电=%u 运行=%u 仅上电=%u 类别=%u 标称=%uus\n", tbl[ i ].name, tbl[ i ].in_boot, tbl[ i ].in_run,
+        printf("  - %-18s 上电=%u 运行=%u 仅上电=%u 类别=%u 预计=%uus\n", tbl[ i ].name, tbl[ i ].in_boot, tbl[ i ].in_run,
                tbl[ i ].boot_only, tbl[ i ].kind, tbl[ i ].est_us);
     }
 }
@@ -268,6 +285,12 @@ static void print_failed_items(void)
     }
 }
 
+/*
+ * 主机应用主流程：
+ *   1) 铺设模拟硬件并挂行为模型；2) 组装 port 与配置；3) diag_init 展开时间片；
+ *   4) 上电全范围诊断；5) 循环调用 diag_run_step 模拟主控周期并核对只读/时间窗约束。
+ * 返回值 0 表示完整跑满指定轮数且没有违反任何硬约束，非 0 便于脚本判断。
+ */
 int main(void)
 {
     diag_port_t              port;
@@ -373,10 +396,10 @@ int main(void)
 
     /* 运行期硬约束核对：读结果，不修改任何诊断状态 */
     printf("\n运行期汇总：\n");
-    printf("  完成轮数 = %u，每轮时间片 = %u，当前游标 = %u\n", st.rounds, st.slice_total, st.slice_pos);
+    printf("  完成轮数 = %u，每轮时间片 = %u，当前当前位置 = %u\n", st.rounds, st.slice_total, st.slice_pos);
     printf("  单窗口实测最大占用 = %llu us（配置 window_us = %u us），超窗次数 = %llu\n",
            (unsigned long long)st.max_span_us, cfg.window_us, (unsigned long long)st.overrun);
-    printf("  运行期只读约束：硬件模型收到外设写 = %llu 次（必须 0），写门禁拦截 = %llu 次（必须 0）\n",
+    printf("  运行期只读约束：硬件模型收到外设写 = %llu 次（必须 0），写保护拦截 = %llu 次（必须 0）\n",
            (unsigned long long)diag_sim_run_writes(), (unsigned long long)diag_write_blocked_count());
     printf("  运行期只读访问次数 = %llu，临界区剩余嵌套深度 = %d（必须 0）\n",
            (unsigned long long)diag_sim_run_reads(), diag_port_crit_depth());

@@ -27,7 +27,7 @@
 #define NO_NEED_DIAG   (0x00)
 #define INIT_VALUE     (0x01) /* 初值比对（只读） */
 #define READ_WRITE     (0x02) /* 写模板回读（写外设） */
-#define CYCLE_READ     (0x04) /* 周期基线比对（只读） */
+#define CYCLE_READ     (0x04) /* 周期基准比对（只读） */
 #define READ_ONLY      (0x08) /* 只读位写入应无效（写外设） */
 
 /* 该寄存器被业务占用，任何阶段都不得写入（READ_WRITE/READ_ONLY 位将被调度器忽略）。
@@ -59,10 +59,10 @@ typedef struct
     char     name[64];
     uint64_t defaultv;  /* 期望初值 */
     uint64_t addr;      /* 相对外设基址的偏移 */
-    uint64_t mask;      /* 有效位 */
+    uint64_t mask;      /* 比较位 */
     uint32_t bitwidth;  /* 8/16/32/64，其它值判为表错误（ERR_TYPE_BIT_WIDTH） */
     uint32_t need_diag; /* INIT_VALUE|READ_WRITE|CYCLE_READ|READ_ONLY|KEEP_RO */
-    uint64_t value;     /* 周期基线快照（由 diag_reg_baseline_capture 写入） */
+    uint64_t value;     /* 周期基准快照（由 diag_reg_baseline_capture 写入） */
 } reg_t;
 
 /* 一类外设（可按通道展开）的寄存器组 */
@@ -73,9 +73,9 @@ typedef struct
     uint64_t  (*base)(uint64_t channel); /* 通道 -> 已 TO_UNCAC 的基址 */
     reg_t      *regs;   /* 寄存器描述数组（基址为偏移） */
     uint32_t    reg_cnt;/* 数组元素个数 */
-    const char *alt_of; /* 非 NULL：本组是某组的"别名视图"（同地址、靠模式位切换） */
+    const char *alt_of; /* 非 NULL：本组是某组的"模式切换视图"（同地址、靠模式位切换） */
     uint64_t    mode_off;  /* 选择该视图的控制寄存器偏移（相对基址） */
-    uint64_t    mode_mask; /* 模式位掩码 */
+    uint64_t    mode_mask; /* 用于识别模式切换视图的位 */
     uint64_t    mode_val;  /* 命中该视图时模式位的取值 */
 } diag_reg_group_t;
 
@@ -101,7 +101,7 @@ int diag_reg_confirm(const char *group_name, const char *reg_name);
 
 /*
  * 取某通道某寄存器的绝对地址（找不到返回 0）。
- * width 返回访问宽度（字节），mask 返回有效位，二者可为 NULL。
+ * width 返回访问宽度（字节），mask 返回比较位，二者可为 NULL。
  */
 uint64_t diag_reg_addr(const char *group_name, uint64_t channel, const char *reg_name, uint32_t *width,
                        uint64_t *mask);
@@ -111,7 +111,7 @@ uint64_t diag_reg_group_base(const diag_reg_group_t *grp, uint64_t channel);
 
 /*
  * 该外设组的寄存器表里是否存在 CYCLE_READ 项。
- * 调度器据此决定某个通道要不要排进运行期时间片：没有基线可比对的表，
+ * 调度器据此决定某个通道要不要排进运行期时间片：没有基准可比对的表，
  * 排进去只会白占时间（旧实现是 40 项全排，其中多数在周期模式下什么都不检查）。
  */
 int diag_reg_group_has_cycle_read(const char *group_name);
@@ -124,10 +124,10 @@ int diag_reg_group_has_cycle_read(const char *group_name);
  */
 int peripheral_diag(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt, diag_phase_t phase);
 
-/* 抓取一组寄存器的周期基线（纯读），写入各项 reg->value */
+/* 抓取一组寄存器的周期基准（纯读），写入各项 reg->value */
 int diag_reg_baseline_capture(uint64_t base_addr, reg_t *reg_set, uint32_t reg_cnt);
 
-/* 抓取全部外设（含全部通道）的周期基线 */
+/* 抓取全部外设（含全部通道）的周期基准 */
 int diag_reg_baseline_capture_all(void);
 
 /* ---- 各外设寄存器诊断（phase 显式传入）---- */

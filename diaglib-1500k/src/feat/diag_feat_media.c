@@ -30,6 +30,7 @@
 
 #define MEDIA_PATTERN_BYTES (64u) /* 每次比对 64 字节模板，够暴露位故障又不拉长时片 */
 
+/* 两段互补模板：同一位置取反，用来暴露存储单元位粘死或读写串扰故障。 */
 static const uint8_t s_media_pat_a[ MEDIA_PATTERN_BYTES ] = {
     0xA5, 0x5A, 0xD8, 0x17, 0x3C, 0xC3, 0xE7, 0x09, 0x0F, 0xF0, 0x5A, 0xA5, 0x17, 0xD8, 0xC3, 0x3C,
     0x69, 0x96, 0xAA, 0x55, 0x5A, 0xA5, 0x3C, 0xC3, 0x0F, 0xF0, 0x96, 0x69, 0xC3, 0x3C, 0xF0, 0x0F,
@@ -44,7 +45,13 @@ static const uint8_t s_media_pat_b[ MEDIA_PATTERN_BYTES ] = {
 };
 static uint8_t s_media_rd[ MEDIA_PATTERN_BYTES ];
 
-/* 一个块内的写-读-比对 */
+/*
+ * 在指定块写入一段模板并回读比对：
+ *   - 写钩子失败或读钩子失败直接返回对应介质的错误码；
+ *   - 写后若板级提供 delay_ms 则等待编程完成；
+ *   - 逐字节比较回读值与模板，第一个不一致处打印块号与偏移后判错。
+ * 全部一致返回 0。
+ */
 static int media_probe_region(const diag_media_conf_t *md, uint32_t blk, const uint8_t *pat, int err)
 {
     uint32_t i;
@@ -75,6 +82,14 @@ static int media_probe_region(const diag_media_conf_t *md, uint32_t blk, const u
     return 0;
 }
 
+/*
+ * 介质诊断主体：
+ *   1) 检查诊断保留区至少能放下 2 个块，放不下按前提不足返回 0；
+ *   2) 第一块写模板 A 并回读；
+ *   3) 第二块写模板 B 并回读（互补数据覆盖粘死位）；
+ *   4) 再读一次第一块，确认后续写没有干扰前一块（暴露地址线/块寻序故障）。
+ * 任一步失败返回对应介质的错误码。
+ */
 static int media_diag(const diag_media_conf_t *md, int err)
 {
     uint32_t blk_len = (md->blk_len != 0u) ? md->blk_len : DIAG_MEDIA_DEF_BLK;
@@ -98,7 +113,7 @@ static int media_diag(const diag_media_conf_t *md, int err)
     {
         return r;
     }
-    /* 再读一次第一段，确认写第二段没有把前一段带歪（地址线/块寻序故障会在这里暴露） */
+    /* 再读一次第一段，确认写第二段没有把前一段带歪（地址线/块寻序故障会在这里暴露）。 */
     if (md->read(md->diag_base, s_media_rd, MEDIA_PATTERN_BYTES) != 0)
     {
         DIAG_LOG("diag: media ch%u re-read blk %u failed\r\n", md->ch, md->diag_base);
@@ -116,13 +131,23 @@ static int media_diag(const diag_media_conf_t *md, int err)
     return 0;
 }
 
+/*
+ * 判断一类介质的板级前提是否齐备：配置非空、读写钩子都存在、诊断区长度非零。
+ * 只检查配置，不访问硬件；返回 0 表示前提不满足（禁用而非故障）。
+ * 缺配置通常意味着该板卡没有焊接这类介质或未预留诊断区，按“缺失”处理而非报错，
+ * 这样同一套库可以直接复用到不同硬件裁剪版本上，不需要为每种板卡改判断逻辑。
+ */
 static int media_conf_ok(const diag_media_conf_t *md)
 {
     return ((md != NULL) && (md->write != NULL) && (md->read != NULL) && (md->diag_len != 0u)) ? 1 : 0;
 }
 
-/* 两类介质各占一个时间片、各占一个能力位：只接 eMMC 的板子不该因为"没焊 SD 卡座"
-   被记成 SDIO 缺失却仍然跑了一次不存在的 SDIO 诊断。 */
+/*
+ * 两类介质各占一个时间片、各占一个能力位：只接 eMMC 的板子不该因为“没焊 SD 卡座”
+ * 被记成 SDIO 缺失却仍然跑了一次不存在的 SDIO 诊断。ready 只检查配置，不访问介质。
+ * SDIO 与 eMMC 分别判断，现场可从能力协商结果直接看出缺的是哪一种介质，
+ * 也避免建表阶段提前访问卡座或 eMMC 控制器。
+ */
 int diag_feat_sdio_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -130,6 +155,7 @@ int diag_feat_sdio_ready(void)
     return ((board != NULL) && media_conf_ok(board->sdio_media)) ? 1 : 0;
 }
 
+/* eMMC 就绪判断与 SDIO 共用规则，只是改为检查 board->emmc_media 配置。 */
 int diag_feat_emmc_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -137,7 +163,13 @@ int diag_feat_emmc_ready(void)
     return ((board != NULL) && media_conf_ok(board->emmc_media)) ? 1 : 0;
 }
 
-/* 会真写介质：BOOT-only，运行阶段一律不执行 */
+/*
+ * SDIO/eMMC 功能诊断公共执行包装：RUN 阶段直接跳过（介质读写会写存储介质，
+ * 只允许在上电阶段做）；BOOT 阶段先检查配置，再按块探测模板写入/回读。
+ * 介质写属于对存储内容的真实改写，因此周期诊断绝不能执行；
+ * 上电阶段也只写板级划出的诊断保留区，不触碰文件系统、固件或参数区域。
+ * 前提不全时返回 0（禁用不报错），err 是介质对应的功能错误码。
+ */
 static int media_feat_exec(const diag_media_conf_t *md, int err, diag_phase_t phase)
 {
     if ((phase != DIAG_PHASE_BOOT) || !media_conf_ok(md))
@@ -147,6 +179,7 @@ static int media_feat_exec(const diag_media_conf_t *md, int err, diag_phase_t ph
     return media_diag(md, err);
 }
 
+/* SDIO 介质执行入口：把配置与错误码绑定后交给公共执行包装。 */
 int diag_feat_sdio_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();
@@ -155,6 +188,7 @@ int diag_feat_sdio_exec(uint64_t arg, diag_phase_t phase)
     return (board != NULL) ? media_feat_exec(board->sdio_media, ERR_SDIO_FUNC, phase) : 0;
 }
 
+/* eMMC 介质执行入口：与 SDIO 共用逻辑，只是错误码不同。 */
 int diag_feat_emmc_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();

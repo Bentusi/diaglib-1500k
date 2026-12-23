@@ -1,9 +1,23 @@
 /**************************************************************************************************
  * Filename:   diag_crc.c
- * Purpose:    诊断库自带 CRC 实现，去掉对外部 src/driver/crc32.c 的依赖。
- * Source:     表与算法取自 src/driver/source/crc32.c（calCrc32Append 逐字节查表法原样保留）。
- * Note:       目标机走 LoongArch CRC 指令（crc.w.b.w / crc.w.d.w）；主机模拟退化为查表法。
- *             两条路径的 CRC 值不同，基线必须与运行在同一构建内建立。
+ * Purpose:    诊断库自带 CRC（循环冗余校验）实现，去掉对外部 src/driver/crc32.c 的依赖。
+ *
+ * 需求牵引：
+ *   - R5.1 内存/常量区数据一致性：常量区（代码段、只读数据段）在上电时算一遍 CRC
+ *     作为基准，运行期按分片重复计算并比对，发现代码或常量被意外改写；
+ *   - R5.1 的取反型 GALPAT 内存测试需要“跳过某个单元后计算其余单元的 CRC”，
+ *     用于判断取反一个单元是否影响其他单元，本文件提供带 skip 参数的数组 CRC；
+ *   - R3.1 指令集诊断中的 CRC 指令测试使用硬件指令自身，不走这里的查表实现，
+ *     但两者共同支撑“数据处理通路正确”的验证目标。
+ *
+ * 实现与限制：
+ *   - 逐字节追加函数 calCrc32Append() 使用 IEEE 802.3 反序多项式查表，与原驱动的
+ *     验证基准保持一致，便于已有常量区基准平移；
+ *   - 目标机（定义了 LoongArch CRC 指令能力宏）优先用 crc.w.d.w 指令逐 8 字节计算，
+ *     主机模拟（DIAG_HOST_SIM）退化为查表法；两条路径结果不保证相同，所以基准必须
+ *     在同一构建、同一运行路径内建立并比对，不能把主机算出的值烧到板端使用；
+ *   - CRC 只用于发现“内容变化”，不是安全加密算法，也不检测全 0/全 1 之外的
+ *     某些特定对称错误；对高可靠场景需配合读写测试或 ECC。
  * 合同需求:   R5.1 的数据一致性支撑：常量区 CRC 与 DDR ECC 计数无关，本文件只做 CRC
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
  **************************************************************************************************/
@@ -11,7 +25,10 @@
 #include "diag_crc.h"
 #include <stddef.h>
 
-/* IEEE 802.3 反序多项式查表（与原 driver 实现一致，保证已验证的 ROM 基线可平移） */
+/*
+ * IEEE 802.3 反序多项式查表（与原驱动实现一致，保证已验证的 ROM 基准可以直接平移）。
+ * 表项有 256 个，每个字节查一次；表本身放只读存储区，不占 RAM，也不会在运行期被改写。
+ */
 static const uint32_t crc32Table_le[] = {
     0x00000000L, 0x77073096L, 0xee0e612cL, 0x990951baL, 0x076dc419L, 0x706af48fL, 0xe963a535L, 0x9e6495a3L,
     0x0edb8832L, 0x79dcb8a4L, 0xe0d5e91eL, 0x97d2d988L, 0x09b64c2bL, 0x7eb17cbdL, 0xe7b82d07L, 0x90bf1d91L,
@@ -47,6 +64,11 @@ static const uint32_t crc32Table_le[] = {
     0xb3667a2eL, 0xc4614ab8L, 0x5d681b02L, 0x2a6f2b94L, 0xb40bbe37L, 0xc30c8ea1L, 0x5a05df1bL, 0x2d02ef8dL
 };
 
+/*
+ * 逐字节追加计算 CRC：init 为上一次计算的结果（首次计算一般传 0 或初始值），
+ * 返回累计后的新校验值。分片计算常量区时，每片把上一片结果作为下一片 init，
+ * 最终结果等价于整段一次性计算，从而可以按时间窗把大区间拆开。
+ */
 uint32_t calCrc32Append(uint32_t init, const uint8_t *s, uint32_t len)
 {
     uint32_t crc = init;
@@ -59,6 +81,12 @@ uint32_t calCrc32Append(uint32_t init, const uint8_t *s, uint32_t len)
     return crc;
 }
 
+/*
+ * 对 uint64 数组计算 CRC，skip 指定要跳过的数组下标（无跳过时传 length 或任意
+ * 越界下标）。取反型 GALPAT 用它比较“只翻转第 i 个单元前后，其余单元 CRC 是否不变”：
+ * 若地址译码或单元间耦合异常，翻转一个单元会改变其余单元读回值，CRC 就会变化。
+ * 返回值只用于同一次构建内的相互比较，不承诺与标准 CRC32 结果一致。
+ */
 uint32_t crc32_compute_uint64_array(const uint64_t *data, uint32_t length, uint32_t skip)
 {
     uint32_t       crc   = 0xFFFFFFFFu;

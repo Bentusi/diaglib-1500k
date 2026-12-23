@@ -23,7 +23,7 @@
  *             为什么必须严格分成两个阶段：
  *               - 上电阶段允许写型自检（写模板-回读-恢复），能发现“寄存器写不进/回读不对/
  *                 初值漂移”等硬件故障，所以要在业务启动前一次性全量跑完（耗时百 ms 量级）；
- *               - 运行阶段绝不能再写外设寄存器（库内写门禁强制拦截并把越界写计数），只能做
+ *               - 运行阶段绝不能再写外设寄存器（库内写保护强制拦截并把越界写计数），只能做
  *                 只读比对以及读写诊断独占内存；同时又必须切得很碎，每次调用不超过 window_us，
  *                 避免挤占主控周期导致业务超时。
  *
@@ -142,7 +142,7 @@ int diag_board_boot(void)
     BOARD_PRINT("[diag] 上电全范围诊断完成: %s（首错 %d: %s），总耗时 %llu us\r\n",
                 (err == 0) ? "全部通过" : "存在故障", err, diag_strerror(err), (unsigned long long)st.boot_span_us);
 
-    /* 记录已报告基线：上电阶段的错误已由库日志/上面的首错输出，运行期不重复刷 */
+    /* 记录已报告基准：上电阶段的错误已由库日志/上面的首错输出，运行期不重复刷 */
     s_reported_errors    = st.errors;
     s_reported_overrun   = st.overrun;
     s_first_round_logged = 0;
@@ -170,7 +170,7 @@ void diag_board_periodic_step(void)
                     st.errors);
     }
 
-    /* 超窗告警：运行期超窗说明 window_us 偏小或某项实际耗时超出标称，需要调整配置或拆分诊断项；
+    /* 超窗告警：运行期超窗说明 window_us 偏小或某项实际耗时超出预计，需要调整配置或拆分诊断项；
        库会如实记账（st.overrun），这里只在计数增加时提示，不隐瞒也不刷屏。 */
     if (st.overrun != s_reported_overrun)
     {
@@ -179,11 +179,11 @@ void diag_board_periodic_step(void)
                     (unsigned long long)st.overrun, (unsigned long long)st.last_span_us, s_diag_cfg.window_us);
     }
 
-    /* 首轮完成只提示一次：说明所有运行期时间片都被覆盖且游标回到起点开始下一轮 */
+    /* 首轮完成只提示一次：说明所有运行期时间片都被覆盖且当前位置回到起点开始下一轮 */
     if ((st.round_done != 0) && (s_first_round_logged == 0))
     {
         s_first_round_logged = 1;
-        BOARD_PRINT("[diag] 运行期首轮完成: 覆盖 %u 个时间片，标称总耗时 %u us\r\n", st.slice_total,
+        BOARD_PRINT("[diag] 运行期首轮完成: 覆盖 %u 个时间片，预计总耗时 %u us\r\n", st.slice_total,
                     st.est_total_us);
     }
 }

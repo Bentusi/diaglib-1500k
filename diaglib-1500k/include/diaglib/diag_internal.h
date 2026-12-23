@@ -3,7 +3,13 @@
 
 /**************************************************************************************************
  * Filename:   diag_internal.h
- * Purpose:    diaglib-1500k 内部共享声明。状态所有权在 diag_sched.c，
+ * Purpose:    diaglib-1500k 内部共享声明。核心状态（阶段、配置、时间片、写保护计数）
+ *             统一归 src/diag_sched.c 所有，其他源文件只能通过这些接口读写，避免各模块
+ *             各自维护一份“当前是不是运行阶段”的副本导致判断不一致。
+ *
+ * 需求关联：交付-1/交付-2 的“任意时刻都要能判断当前阶段”是运行期只读约束（R2.3）
+ * 和功能级诊断前提判断的基础；本文件的包装函数把“移植层回调没提供时如何安全退化”
+ * 集中处理，业务板移植只需要实现 diag_port_t 的少量回调，不必关心空指针判断。
  **************************************************************************************************/
 
 #include <stdint.h>
@@ -46,7 +52,7 @@ void diag_crit_exit(diag_irq_flags_t flags);
 /* 日志 */
 void diag_log(const char *fmt, ...);
 
-/* 写门禁计数（diag_io.h 的 DIAG_WRITE 使用）：
+/* 写保护计数（diag_io.h 的 DIAG_WRITE 使用）：
    对外的 diag_write_blocked_count()/diag_write_issued_count() 在 diag_api.h 声明 */
 
 #endif /* __DIAG_INTERNAL_H__ */

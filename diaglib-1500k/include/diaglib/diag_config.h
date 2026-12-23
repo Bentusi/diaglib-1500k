@@ -20,7 +20,7 @@
  *             本文件不含任何寄存器地址；换板卡只改第 3 段，换操作系统只改第 1 段。
  *
  *             裸机约束：
- *               - 配置全部为编译期 const 静态数据，库只保存指针、不拷贝不修改（寄存器基线除外）；
+ *               - 配置全部为编译期 const 静态数据，库只保存指针、不拷贝不修改（寄存器基准除外）；
  *               - 板级配置缺项 = 该项禁用，并在能力协商里记为"缺失"，缺失不算诊断错误；
  *               - 版本兼容：diag_board_conf_t 首字段 size = sizeof(diag_board_conf_t)，
  *                 新字段只追加在尾部，库按 size 判断调用方编译时用的结构版本。
@@ -60,7 +60,7 @@ typedef struct
     uint64_t ram_base;
     uint32_t ram_len;
 
-    /* ROM/常量区诊断范围：上电首轮算基线 CRC，之后只读并比对。 */
+    /* ROM/常量区诊断范围：上电首轮算基准 CRC，之后只读并比对。 */
     uint64_t rom_base;
     uint32_t rom_len;
 
@@ -85,7 +85,7 @@ typedef struct diag_board_conf_s diag_board_conf_t;
 /* 诊断分组（用于 diag_config_t.group_mask 勾选运行期参与范围） */
 #define DIAG_GRP_KERNEL   (0x00000001u) /* CPU 通用寄存器 */
 #define DIAG_GRP_INST     (0x00000002u) /* CPU 指令集（按指令类逐项分片） */
-#define DIAG_GRP_CONF_REG (0x00000004u) /* 芯片配置寄存器（只读比对基线） */
+#define DIAG_GRP_CONF_REG (0x00000004u) /* 芯片配置寄存器（只读比对基准） */
 #define DIAG_GRP_INT_REG  (0x00000008u) /* 中断控制器/IO 中断寄存器 */
 #define DIAG_GRP_BUS_REG  (0x00000010u) /* DMA / 交叉开关 / PCIe 寄存器 */
 #define DIAG_GRP_IF_REG   (0x00000020u) /* UART/SPI/I2C/CAN/PWM/GMAC/GPIO/HPET/SDIO/eMMC/CRP 寄存器级 */
@@ -122,13 +122,13 @@ typedef struct
  *                        两通道不得被业务占用；slave 侧需具备输入计数能力。见 diag_pwm_loop_conf_t。
  *      SPI NOR 固件   —— 控制器与片选明确，且 flash 分区表里划出一段"诊断专用扇区"
  *                        （不得与参数区 USER_PARA / 固件镜像重叠）；驱动钩子为忙等、可在临界区内调用。
- *      DDR ECC        —— ECC 位颗粒已贴装且 bootloader 训练时使能 x72 拓扑，错误计数寄存器可读。
+ *      DDR ECC        —— ECC 位颗粒已贴装且 bootloader 训练时使能 x72 连接方式，错误计数寄存器可读。
  *      GMAC 通信      —— 内部回环不需要 PHY，但必须提供一段 DMA 可达、非缓存（或在一致性窗口内）、
  *                        诊断独占的描述符环与报文缓冲区；外部链路则要求板上/背板有 PHY 或环回器。
  *      UART 通信      —— 环回模式要求该口在 BOOT 阶段未被业务持有（可安全改 LCR/MCR）；
  *                        流量监控模式要求该口在 RUN 阶段由业务正常使用，库只读 LSR/MSR。
  *      I2C 通信       —— 板上实际挂载的从设备清单（总线号、7-bit 地址、可读写探测寄存器、
- *                        写入模板与回读掩码）；探测会占用总线一次事务，要求 BOOT 阶段总线空闲。
+ *                        写入模板与回读比较位）；探测会占用总线一次事务，要求 BOOT 阶段总线空闲。
  *      GPIO 直连对    —— 成对的 GPIO 直连（输出→输入），且两端方向可由诊断库配置；
  *                        单向/三态网络不构成闭环，不能作为直连对填入。
  *      HPET 定时精度  —— HPET 主计数器在诊断期间持续计数（复位后未被停表），
@@ -157,13 +157,13 @@ typedef struct
 
 /* ---- CPU 时钟环回：一路 PWM 输出方波，另一路接收比对 ----
    硬件前提：板上存在 master 输出到 slave 输入的直连（或 0Ω 可选贴），串阻实贴。
-   诊断方法：master 按 src_clk_hz/div/period 输出标称频率，slave 在 gate_us 门控内做输入计数，
-             实测计数与标称计数的偏差超过 tol_ppm 即判失败（等价于频偏超差）。 */
+   诊断方法：master 按 src_clk_hz/div/period 输出预计频率，slave 在 gate_us 门控内做输入计数，
+             实测计数与预计计数的偏差超过 tol_ppm 即判失败（等价于频偏超差）。 */
 typedef struct
 {
     uint8_t  master_ch; /* 输出方波的 PWM 通道 */
     uint8_t  slave_ch;  /* 环回接收的 PWM 通道 */
-    uint32_t freq_hz;   /* 标称输出频率 */
+    uint32_t freq_hz;   /* 预计输出频率 */
     uint32_t tol_ppm;   /* 允许频偏（ppm） */
     uint32_t src_clk_hz;/* master PWM 的输入时钟（LS2K1500 南桥 PWM 通常为 100MHz，随板级时钟树确认） */
     uint32_t gate_us;   /* 单次计数门控时间，必须 <= 时间片预算（0=用默认 1000us） */
@@ -190,13 +190,13 @@ typedef struct
 #define DIAG_SPI_NOR_DEF_BLK (4096u)
 
 /* ---- DDR 硬件 ECC ----
-   硬件前提：ECC 位颗粒已贴装、bootloader 内存训练时使能了 ECC 拓扑（x72），
+   硬件前提：ECC 位颗粒已贴装、bootloader 内存训练时使能了 ECC 连接方式（x72），
              错误计数/状态寄存器在上电后可读。缺任一条本项记为缺失。
    判定：不可纠错错误（UE）计数任何增长都判失败；
          可纠错错误（CE）计数按 ce_warn 阈值判定，0 = 只要求"不增长"。 */
 typedef struct
 {
-    uint8_t  present;  /* ECC 位颗粒已贴装且 bootloader 已使能 ECC 拓扑 */
+    uint8_t  present;  /* ECC 位颗粒已贴装且 bootloader 已使能 ECC 连接方式 */
     uint64_t cnt_base; /* 错误计数/状态寄存器基址，0=用芯片层默认（LS2K1500 未确认时为 0） */
     uint32_t ce_warn;  /* 累计可纠错错误告警阈值（0=任何增长即判失败） */
 } diag_ecc_conf_t;
@@ -237,7 +237,7 @@ typedef struct
     uint8_t addr;   /* 7-bit 从地址 */
     uint8_t reg;    /* 可读写探测寄存器 */
     uint8_t pattern;/* 写入模板 */
-    uint8_t mask;   /* 回读比对掩码 */
+    uint8_t mask;   /* 回读比对位 */
 } diag_i2c_slave_t;
 
 /* ---- GPIO 直连对：输出翻转 → 输入采样 ---- */

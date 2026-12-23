@@ -1,10 +1,22 @@
 /****************************************************************################################**
  * Filename:   diag_can.c
- * Purpose:    LS2K1500 CAN 控制器（6 通道）寄存器诊断：标准模式为主视图，扩展模式为别名视图。
+ * Purpose:    LS2K1500 CAN 控制器（6 通道）寄存器诊断：标准模式为主视图，扩展模式为模式切换视图。
  *             本文件自带该外设的寄存器描述表、通道基址换算、寄存器级诊断入口与寄存器组描述符，
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
  * 合同需求:   R2.1 / R2.2 / R2.3 的芯片寄存器覆盖面扩展（合同未列 CAN；诊断不得把控制器留在复位态，见本文件注释）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
+ *
+ * 需求对应与硬件约束：
+ *   - R2.1/R2.2/R2.3 要求对芯片寄存器做初值、读写和运行期基准检查，但 CAN 控制器有一个
+ *     特殊约束：进入复位模式（cr bit0）或改写模式寄存器（cmr）都会影响正在工作的总线。
+ *     因此标准模式表只把 cr（比较时不看复位位）、acr、btr0/btr1 作为运行期基准；
+ *     sr/ir 等实时状态不参与比对，避免把总线活动误报为位翻转。
+ *   - 扩展模式与标准模式复用同一组偏移，通过 cmr bit7 切换，属于“模式切换视图”
+ *     （同一地址在不同模式下代表不同寄存器）。它只在 BOOT 阶段保存原值、切换模式、
+ *     执行诊断，结束后逐项恢复，绝不在运行阶段切换，也不把它列入周期基准。
+ *   - 历史问题：旧实现结束后停在复位模式（cr=1），等于把 CAN 留在不可通信状态；
+ *     本实现先恢复 cmr 再恢复 cr 原值，保证业务接管时控制器状态不变。
+ *   - 六个通道通过基地址换算，超出范围返回 ERR_DIAG_RANGE，由调度层按板级允许通道列表裁剪。
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -15,8 +27,9 @@
 #define CAN_CHANNEL_MAX      (6)
 
 /* can寄存器描述
- * CYCLE_READ 项：控制 cr（掩码已排除 bit0 复位位）、验收码 acr、波特率 btr0/btr1，
+ * CYCLE_READ 项：控制 cr（比较时已排除 bit0 复位位）、验收码 acr、波特率 btr0/btr1，
  * 均为初始化写入后运行期固定的配置；sr/ir 随总线状态实时变化，不比对。 */
+/* 标准模式寄存器表：每项包含默认值/比较位/偏移/位宽/诊断标志/保留字段。 */
 static reg_t can_standard_reg[] = {
     {"cr", 0x01, 0x000, 0x000000000000000e, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* 7 - 4 bit位保留? */
     {"cmr", 0x00, 0x001, 0x000000000000009f, 8, NO_NEED_DIAG, 0},
@@ -31,7 +44,7 @@ static reg_t can_standard_reg[] = {
 #define CAN_STANDARD_REG_SIZE (sizeof(can_standard_reg) / sizeof(can_standard_reg[ 0 ]))
 
 /* can扩展寄存器描述
- * 同 uart_clk：本组是扩展模式的别名视图，基线快照按普通偏移直读、不切模式，
+ * 同 uart_clk：本组是扩展模式的模式切换视图，基准快照按普通偏移直读、不切模式，
  * 因此整组不标 CYCLE_READ（扩展模式本身由 BOOT 阶段的 diag_can_reg 切换并还原）。 */
 static reg_t can_extended_reg[] = {
     {"ext_mod", 0x05, 0x000, 0x00000000000000d0, 8, INIT_VALUE | READ_WRITE, 0},
@@ -65,6 +78,13 @@ static uint64_t can_base(uint64_t ch)
  *   - BOOT 阶段做扩展表诊断，并且进模式前保存 CR/CMR、结束后逐项恢复。
  */
 
+/*
+ * CAN 通道寄存器诊断入口：
+ *   - RUN 阶段：只对标准表中带 CYCLE_READ 标记的项做只读基准比对，不写寄存器；
+ *   - BOOT 阶段：先检查标准表，然后备份 cr/cmr，进入复位模式、切到扩展模式诊断扩展表，
+ *     最后按原值恢复 cmr 和 cr（不能只把复位位清掉，否则业务配置会被改）。
+ * 返回映射后的 CAN 标准/扩展错误码；通道非法返回 ERR_DIAG_RANGE。
+ */
 int diag_can_reg(uint64_t ch, diag_phase_t phase)
 {
     uint64_t base = can_base(ch);
@@ -104,7 +124,9 @@ int diag_can_reg(uint64_t ch, diag_phase_t phase)
 }
 
 /* ---- 寄存器组描述 ----
-   can_extended 与 can 同基址，靠 CMR(bit7) 切视图，故用 GRP_ALT 标明模式寄存器。 */
+ * can_extended 与 can 同基址，靠 CMR(bit7) 切视图，故用 GRP_ALT 标明模式寄存器。
+ * 注册表里模式切换视图排在主视图之后，基准采集按普通偏移直读，不会误切模式。
+ */
 
 const diag_reg_group_t diag_grp_can = GRP("can", CAN_CHANNEL_MAX, can_base, can_standard_reg, CAN_STANDARD_REG_SIZE);
 

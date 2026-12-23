@@ -11,7 +11,13 @@
 
 #include "diaglib/diag_config.h"
 
-/* 需要裁剪/限制的外设组。未列出的组 = 全通道可用 + BOOT 允许写型自检。 */
+/*
+ * 外设裁剪表：每行三列分别是“组名、通道位图、BOOT 阶段是否允许写型自检”。
+ * 未列出的组按“全通道可用 + 允许 BOOT 写”处理；一旦某外设被业务驱动占用，必须
+ * 在这里把写许可设为 0，运行期仍然可以只读比对带 CYCLE_READ 的寄存器。
+ * 下面这行是示例：只保留 uart 的通道 0 和通道 3，并允许 BOOT 写型自检；
+ * 实际板卡请按原理图逐组填写，不要保留不存在的通道。
+ */
 static const diag_periph_conf_t s_periphs[] = {
     /* { "uart", (1u<<0)|(1u<<3), 1u }, */
 };
@@ -23,6 +29,11 @@ const diag_board_conf_t g_diag_board_template = {
     .periphs       = s_periphs, /* 无裁剪也可填 NULL */
     .periph_cnt    = sizeof(s_periphs) / sizeof(s_periphs[ 0 ]),
 
+    /*
+     * 以下功能项全部为空表示“硬件前提未提供”，对应诊断自动禁用而不是报错。
+     * 只有原理图确认外部连线/介质/从设备存在，并且驱动钩子（读写/延时回调）准备好时
+     * 才填写对应指针；填错参数会在 diag_init 或功能项参数检查阶段返回 *_PARA。
+     */
     .pwm_loop      = NULL, /* 有 PWM 输出→输入直连时填写 */
     .spi_nor       = NULL, /* 外挂 NOR 且驱动钩子就绪时填写 */
     .ecc           = NULL, /* ECC 颗粒实贴且 bootloader 使能后填写 */

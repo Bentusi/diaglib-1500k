@@ -11,15 +11,22 @@
 #include "diaglib/diag_config.h"
 #include "diaglib/diag_io.h"
 
+/*
+ * 主机模拟端口（仅主机测试/应用使用）：用内存单元模拟寄存器与 RAM，
+ * 用回调模拟功能外设的数据通路，并记录读写次数用于验证“运行期零写”。
+ * 所有 diag_sim_* 接口都只在 DIAG_HOST_SIM 构建中有效，板端不会链接。
+ */
 /* 用库里的寄存器描述表建立"完美硬件"（必须在 diag_init 之前调用） */
 void diag_sim_seed(void);
 
+/* 访问统计：reads/writes 为全程累计，run_* 只统计进入运行阶段后的访问，用来证明只读约束 */
 uint64_t diag_sim_reads(void);
 uint64_t diag_sim_writes(void);
 uint64_t diag_sim_run_reads(void);
 uint64_t diag_sim_run_writes(void); /* 运行阶段落到硬件的写次数：期望恒为 0 */
 void     diag_sim_clear_run_counters(void);
 
+/* 读写任意模拟单元：force 用于制造“寄存器被外部改写”的故障，val 用于确认恢复后的值 */
 void     diag_sim_force(uint64_t addr, uint64_t val); /* 模拟寄存器被外部扰动 */
 uint64_t diag_sim_val(uint64_t addr);
 
@@ -53,7 +60,7 @@ void     diag_sim_cell_write_raw(uint64_t addr, uint32_t width, uint64_t val);
 uint64_t diag_sim_now(void);
 
 /* ---- 故障注入：每项功能诊断都要能被"制造出故障"证明它会报 ---- */
-#define SIM_FAULT_PWM_DRIFT     (0x0001u) /* PWM 输出频率偏离标称 10% */
+#define SIM_FAULT_PWM_DRIFT     (0x0001u) /* PWM 输出频率偏离预计 10% */
 #define SIM_FAULT_UART_NORX     (0x0002u) /* UART 环回：发出去的数据不回来 */
 #define SIM_FAULT_UART_FRAME    (0x0004u) /* UART 环回：回来但带帧错误 */
 #define SIM_FAULT_I2C_NAK       (0x0008u) /* I2C：从设备不应答 */
@@ -68,6 +75,7 @@ uint64_t diag_sim_now(void);
 #define SIM_FAULT_NOR_CORRUPT   (0x1000u) /* SPI NOR：回读数据位翻转 */
 #define SIM_FAULT_NOR_STUCK     (0x2000u) /* SPI NOR：擦除后仍有 0 位 */
 
+/* 故障注入开关：bit 取 SIM_FAULT_* 之一，on=1 打开、0 关闭，fault_all 一次全开/全关 */
 void     diag_sim_fault(uint32_t bit, int on);
 uint32_t diag_sim_faulted(void);
 void     diag_sim_fault_all(int on);
@@ -92,6 +100,7 @@ void sim_media_reset(void);
 #define DIAG_SIM_DDR_ECC_BASE (TO_UNCAC(0x21000000ULL))
 
 /* 供 diag_port_t 使用的回调（delay_us 是功能级诊断的前提，缺失时相关项自动禁用） */
+/* 供 diag_port_t 使用的回调：now_us 单调递增，crit_* 维护嵌套深度，delay_us 推进虚拟时间 */
 uint64_t       diag_port_now_us(void);
 diag_irq_flags_t diag_port_crit_enter(void);
 void           diag_port_crit_exit(diag_irq_flags_t flags);

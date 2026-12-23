@@ -15,7 +15,7 @@
  *               主机模拟则由 port/host/sim/sim_memc.c 自己 diag_reg_confirm() 认领它仿真的那几条。
  *
  *             对硬件/系统的设计要求（写在这里，业主与硬件同事据此核对）：
- *               1) DDR 颗粒必须带 ECC 位（x72 拓扑），且 bootloader 内存训练时使能了 ECC，
+ *               1) DDR 颗粒必须带 ECC 位（x72 连接方式），且 bootloader 内存训练时使能了 ECC，
  *                  否则计数器恒为 0，本项诊断没有意义。
  *               2) ECC 计数/状态寄存器在上电后必须可读（不被 bootloader 关掉 ECC 校验、
  *                  不在 power-gated 域内）。

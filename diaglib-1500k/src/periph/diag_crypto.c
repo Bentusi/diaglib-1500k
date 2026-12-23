@@ -5,6 +5,14 @@
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
  * 合同需求:   R2.1 / R2.2 / R2.3 的芯片寄存器覆盖面扩展（DES/AES 加密单元）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
+ *
+ * 需求对应与硬件约束：
+ *   DES/AES 的密钥寄存器和数据寄存器会随业务加解密任务变化，无法建立稳定的运行期
+ *   基准，因此两组表都不标 CYCLE_READ：上电阶段做初值/读写自检，运行阶段只做
+ *   带 CYCLE_READ 的只读检查（当前表没有此类项，故运行阶段不会访问数据寄存器）。
+ *   诊断只检查寄存器一致性和可读写性，不发起任何加解密运算、不重载密钥；
+ *   数据寄存器（des_data/aes_data/ctr 等）本身不参与诊断，避免误改业务数据。
+ *   DES 与 AES 位于不同 PCI 配置地址，通过各自基址函数区分，互不影响。
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -13,7 +21,7 @@
 #include "diag_groups.h"
 
 /* des寄存器描述
- * 不标 CYCLE_READ：密钥与数据寄存器按任务换填，基线无法固定（属 BOOT 阶段写回自检范围）。 */
+ * 不标 CYCLE_READ：密钥与数据寄存器按任务换填，基准无法固定（属 BOOT 阶段写回自检范围）。 */
 static reg_t des_reg[] = {
     /* DES 寄存器 */
     {"des_key0_low", 0x01010101, 0x000, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
@@ -48,12 +56,14 @@ static reg_t aes_reg[] = {
 };
 #define AES_REG_SIZE (sizeof(aes_reg) / sizeof(aes_reg[ 0 ]))
 
+/* DES 功能块基址：PCI 设备号 29、功能号 1，忽略通道号（单实例）。 */
 static uint64_t des_base(uint64_t ch)
 {
     (void)ch;
     return PCI_ADDR(29, 1);
 }
 
+/* AES 功能块基址：PCI 设备号 29、功能号 0。 */
 static uint64_t aes_base(uint64_t ch)
 {
     (void)ch;
@@ -65,6 +75,10 @@ static uint64_t aes_base(uint64_t ch)
  * 只诊断寄存器一致性，不发起加解密运算、不重载密钥，因此不干扰业务使用加密引擎。
  */
 
+/*
+ * 加解密寄存器诊断入口：先诊断 DES 表，通过后再诊断 AES 表；
+ * 任一失败立即返回对应错误码，避免把两个模块的错误混在一起。
+ */
 int diag_crypto_reg(uint64_t ch, diag_phase_t phase)
 {
     int ret;

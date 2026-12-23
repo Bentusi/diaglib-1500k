@@ -10,7 +10,7 @@
  *               TRANS_GALPAT  取反一个单元，比较"其余单元 CRC"是否不变（不破坏内容，
  *                             无需备份，代价是 CRC 计算量）。
  *               MARCH13N      经典 13N 算法，破坏性写入 —— 只允许用于诊断库独占工作区。
- *             常量区只做 CRC 增量累加，一轮结束比对基线，全程只读。
+ *             常量区只做 CRC 增量累加，一轮结束比对基准，全程只读。
  **************************************************************************************************/
 
 #include <stdint.h>
@@ -48,7 +48,7 @@ typedef struct
 typedef struct
 {
     memDiagBase_t mdb;
-    uint32_t      baseCrc; /* 上电首轮算出的基线 CRC */
+    uint32_t      baseCrc; /* 上电首轮算出的基准 CRC */
     uint32_t      tempCrc; /* 增量累加的临时 CRC */
 } romDiag_t;
 
@@ -65,8 +65,8 @@ uint64_t diagIntfRam(ramDiag_t *rdp);
 
 /*
  * 执行一个常量区 CRC 时间片。
- * mode=ST_INIT_MODE 时建立基线并切到 ST_CYCLE_MODE；
- * mode=ST_CYCLE_MODE 时推进一轮并在收尾时比对基线。全程只读。
+ * mode=ST_INIT_MODE 时建立基准并切到 ST_CYCLE_MODE；
+ * mode=ST_CYCLE_MODE 时推进一轮并在收尾时比对基准。全程只读。
  * 返回 0 通过；ERR_CONST_RAM / ERR_CONST_RAM_PARA。
  */
 uint64_t diagIntfConstRam(romDiag_t *rdp);

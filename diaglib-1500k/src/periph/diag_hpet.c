@@ -13,7 +13,7 @@
 #include "diag_groups.h"
 
 /* hpet寄存器描述
- * CYCLE_READ 项：general_cap_id 是只读能力/版本号（最硬的基线），
+ * CYCLE_READ 项：general_cap_id 是只读能力/版本号（最硬的基准），
  * general_config 与 timer*_config 为初始化后固定的配置位；
  * main_counter 与 comparator 持续计数/被业务装载，整条不比对。
  *   main_counter 标 NO_NEED_DIAG 而不是 READ_WRITE：计数器是硬件在推的，写进去立刻被覆盖，

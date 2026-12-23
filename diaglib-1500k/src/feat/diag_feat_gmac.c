@@ -36,7 +36,13 @@
 #include "diaglib/diag_internal.h"
 #include "diaglib/errno_diag.h"
 
-/* ---- 描述符位定义 [待手册核对]（DWMAC 系常见语义）---- */
+/*
+ * ---- 描述符位定义 [待手册核对]（DWMAC 系常见语义）----
+ * 描述符是驱动和 DMA 之间交换报文信息的 16 字节结构（4 个字）：
+ *   OWN：所有权位，1 表示 DMA 拥有该描述符，硬件处理完会清 0；
+ *   FS/LS：一帧报文的开始/结束标记；CHAIN：多个描述符首尾相连；
+ * 这里的位序按常见 GMAC 语义填写，上板前必须与手册核对，核对后只改常量即可。
+ */
 #define GMAC_DESC_WORDS   (4u)                        /* 16 字节 / 4 字 */
 #define GMAC_DESC_OWN     (0x80000000u)               /* bit31：1=DMA 拥有，硬件处理后清零 */
 #define GMAC_DESC_FS      (0x20000000u)               /* bit29：首段 */
@@ -44,7 +50,11 @@
 #define GMAC_DESC_CHAIN   (0x08000000u)               /* bit27：链接模式 */
 #define GMAC_DESC_W0_FLAG (GMAC_DESC_OWN | GMAC_DESC_FS | GMAC_DESC_LS | GMAC_DESC_CHAIN)
 
-/* ---- gmac_config 位定义 [待手册核对] ---- */
+/*
+ * ---- gmac_config 位定义 [待手册核对] ----
+ * 配置寄存器控制收发使能（RE/TE）、自动剥离/插入 CRC，以及环回模式选择
+ * （LBE 位段：01 表示 MAC 内部回环，报文不出芯片，不需要 PHY 参与）。
+ */
 #define GMAC_CFG_RE       (0x00000002u) /* 接收使能 */
 #define GMAC_CFG_TE       (0x00000004u) /* 发送使能 */
 #define GMAC_CFG_ACS      (0x00000020u) /* 自动剥离 CRC */
@@ -53,7 +63,12 @@
 #define GMAC_CFG_LBE_MSK  (0x00001800u) /* [12:11] */
 #define GMAC_CFG_LBE_MAC  (0x00000800u) /* 01 = MAC 内部回环（半双工环回），报文不出芯片 */
 
-/* ---- dma_op_mode / dma_status 位定义 [待手册核对] ---- */
+/*
+ * ---- DMA 操作/状态位定义 [待手册核对] ----
+ * 操作模式寄存器启动发送 DMA/接收 DMA；状态寄存器报告发送完成（TI）、
+ * 接收完成（RI）等事件。注意不同上下文里位号含义不同，本文件只在日志中
+ * 打印原始状态值，不做额外推断。
+ */
 #define GMAC_OP_SR        (0x00000002u) /* 接收 DMA 启动 */
 #define GMAC_OP_ST        (0x00000004u) /* 发送 DMA 启动 */
 #define GMAC_SR_TI        (0x00000004u) /* 一帧发送完成 */
@@ -63,18 +78,23 @@
 #define GMAC_DIAG_TRIES   (300u)
 #define GMAC_DIAG_STEP_US (20u) /* 300×20us = 6ms，够 100M 下走完一帧最小报文 */
 
+/* 轮询描述符 OWN 位时传给回调的上下文：只保存描述符首地址。 */
 typedef struct
 {
     uint64_t desc; /* 描述符首地址（绝对） */
 } gmac_desc_ctx_t;
 
-/* 读描述符 w0 的 OWN 位：等 DMA 处理完会把 OWN 清 0 */
+/* 读取描述符第一个字的 OWN 位：DMA 处理完后会把它清零，用来判断发送是否完成。 */
 static uint64_t gmac_read_own(void *ctx)
 {
     return diag_mem_read32(((const gmac_desc_ctx_t *)ctx)->desc) & GMAC_DESC_OWN;
 }
 
-/* 等某个描述符被硬件释放（OWN=0） */
+/*
+ * 轮询等待发送描述符被硬件回收（OWN 位清零）。
+ * 每次轮询之间调用诊断库的等待函数让出模拟/真实时间，有限次数后超时返回 -1；
+ * 这样硬件链路断开或描述符配置错误时，诊断能在有限时间内失败退出。
+ */
 static int gmac_wait_desc(uint64_t desc_addr)
 {
     gmac_desc_ctx_t ctx;
@@ -83,7 +103,11 @@ static int gmac_wait_desc(uint64_t desc_addr)
     return (diag_feat_poll(gmac_read_own, &ctx, GMAC_DESC_OWN, 0u, GMAC_DIAG_TRIES, GMAC_DIAG_STEP_US) == 1) ? 0 : -1;
 }
 
-/* 按字填一帧确定性报文：头 14 字节 + 递增载荷 + 4 字节尾标 */
+/*
+ * 填充一帧确定性测试报文：开头是目的/源 MAC 与类型字段，后面用递增字作为载荷，
+ * 这样任何字节位移、串位或丢字节都能在逐字比对时暴露出来。
+ * 按 32 位字写入报文缓冲；偏移由调用者给出，便于分别放置发送/接收区。
+ */
 static void gmac_fill_frame(uint64_t buf, uint32_t off, const uint32_t *words, uint32_t nwords)
 {
     uint32_t i;
@@ -94,7 +118,11 @@ static void gmac_fill_frame(uint64_t buf, uint32_t off, const uint32_t *words, u
     }
 }
 
-/* 逐字比对两段缓冲 */
+/*
+ * 逐字（32 位）比较两段报文缓冲，发现第一个不同的字就打印偏移、发送值和接收值
+ * 并返回 -1；全部一致返回 0。长度取 4 字节倍数（测试帧本身按字组织），
+ * 只比较有效长度，避免把缓冲尾部未初始化数据当成故障。
+ */
 static int gmac_compare_frames(uint64_t a, uint32_t a_off, uint64_t b, uint32_t b_off, uint32_t len)
 {
     uint32_t i;
@@ -115,6 +143,7 @@ static int gmac_compare_frames(uint64_t a, uint32_t a_off, uint64_t b, uint32_t 
     return 0;
 }
 
+/* 清空回环接收区，防止上一轮残留数据掩盖“本轮根本没收到报文”的情况。 */
 static void gmac_zero_frames(uint64_t buf, uint32_t off, uint32_t len)
 {
     uint32_t i;
@@ -125,6 +154,7 @@ static void gmac_zero_frames(uint64_t buf, uint32_t off, uint32_t len)
     }
 }
 
+/* GMAC 诊断需要的寄存器地址集合，全部按名字从芯片层表解析后缓存。 */
 typedef struct
 {
     uint64_t cfg;
@@ -136,6 +166,10 @@ typedef struct
     uint64_t missed;
 } gmac_regs_t;
 
+/*
+ * 按通道号解析 GMAC 所需寄存器地址（配置、DMA 操作模式、收发描述符链地址、
+ * 状态等）。任一必需寄存器缺失返回 0，调用方应禁用本项而不是报故障。
+ */
 static int gmac_fetch_regs(uint8_t ch, gmac_regs_t *r)
 {
     r->cfg     = diag_reg_addr("gmac", ch, "gmac_config", NULL, NULL);
@@ -148,7 +182,17 @@ static int gmac_fetch_regs(uint8_t ch, gmac_regs_t *r)
     return ((r->cfg != 0) && (r->op_mode != 0) && (r->tx_list != 0) && (r->rx_list != 0) && (r->status != 0)) ? 1 : 0;
 }
 
-/* 一帧内部回环：成功 0，配置不足 -1（禁用），测出故障返回 err */
+/*
+ * 完成一轮 GMAC 报文回环（或外部链路发送）测试：
+ *   1) 解析寄存器与校验板级描述符环/缓冲配置是否够用，不足返回 -1 表示禁用；
+ *   2) 在诊断独占缓冲区组帧、清零接收缓冲；
+ *   3) 初始化收发描述符（先写地址/长度，最后写 OWN 交给 DMA）；
+ *   4) 备份并配置控制器（内部回环或外部链路模式），启动 DMA；
+ *   5) 等待发送完成、检查状态，内部回环还要等接收完成并比对长度与逐字内容；
+ *   6) 无论成败都停止 DMA、恢复原寄存器值与描述符内容。
+ * 返回值：0 通过，-1 前提不足（禁用不报错），测出故障返回 1（由调用方转成错误码）。
+ * 只允许在 BOOT 阶段执行；会改写描述符环/缓冲/控制器寄存器。
+ */
 static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
 {
     gmac_regs_t r;
@@ -176,19 +220,19 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
         return -1;
     }
 
-    /* 描述符环：前半发送、后半接收 */
+    /* 描述符环：前半部分给发送、后半部分给接收，避免收发互相覆盖。 */
     tx_i    = 0u;
     rx_i    = cnt / 2u;
     tx_desc = gc->desc_base + (tx_i * GMAC_DESC_WORDS * 4u);
     rx_desc = gc->desc_base + (rx_i * GMAC_DESC_WORDS * 4u);
 
-    /* 报文缓冲：前半发送、后半接收，16 字节对齐 */
+    /* 报文缓冲：前半发送、后半接收，按 16 字节对齐以满足 DMA 访问限制。 */
     half    = (gc->buf_len != 0u) ? (gc->buf_len / 2u) : (DIAG_GMAC_DEF_BUF_LEN / 2u);
     half    = half & ~0x0fu;
     tx_buf  = gc->buf_base;
     rx_buf  = gc->buf_base + half;
 
-    /* 组装报文：目的/源 MAC + 类型 + 递增载荷 */
+    /* 组装报文：目的/源 MAC + 类型 + 递增载荷，内容固定以便逐字比对。 */
     words[ 0 ]  = 0xAAAAAAAAu; /* 目的 MAC 前 4 字节（本地管理、广播样式，便于识别） */
     words[ 1 ]  = 0x00000001u;
     words[ 2 ]  = 0x00005E00u; /* 源 MAC */
@@ -201,9 +245,11 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
     gmac_fill_frame(tx_buf, 0, words, DIAG_GMAC_FRAME_LEN / 4u);
     gmac_zero_frames(rx_buf, 0, frame_len);
 
-    /* 初始化描述符：先填缓冲地址与长度，最后才写带 OWN 的标志字。
-       顺序颠倒会让硬件在地址/长度就绪前就取走描述符（回环里表现为搬到 0 地址、长度 0），
-       真实 DMA 同样如此，所以这不是模型要求而是总线时序要求。 */
+    /*
+     * 初始化描述符：先填缓冲地址与长度，最后才写带 OWN 的标志字。
+     * 顺序颠倒会让硬件在地址/长度就绪前就取走描述符（回环里表现为搬到 0 地址、
+     * 长度 0），真实 DMA 同样如此，所以这不是模型要求而是总线时序要求。
+     */
     diag_mem_write32((uint32_t)rx_buf, rx_desc + 4u);
     diag_mem_write32(0u, rx_desc + 8u);
     diag_mem_write32(0u, rx_desc + 12u);
@@ -213,12 +259,13 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
     diag_mem_write32(frame_len, tx_desc + 8u);
     diag_mem_write32(0u, tx_desc + 12u);
 
-    /* 备份并配置控制器 */
+    /* 备份将要改写的控制器寄存器原值，测试结束后逐一恢复。 */
     cfg_orig     = readl(r.cfg);
     op_orig      = readl(r.op_mode);
     tx_list_orig = readl(r.tx_list);
     rx_list_orig = readl(r.rx_list);
 
+    /* 把收发描述符链表地址指向诊断独占的环，随后配置环回/链路模式。 */
     writel(rx_list_orig, r.rx_list);
     writel((uint32_t)gc->desc_base, r.rx_list);
     writel((uint32_t)gc->desc_base, r.tx_list);
@@ -227,6 +274,7 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
     {
         writel(0xFFFFFFFFu, r.missed);
     }
+    /* 按板级选择的模式配置：内部回环不依赖 PHY；外部链路清掉环回位走真实端口。 */
     if (gc->mode == DIAG_GMAC_INTERNAL_LB)
     {
         writel((cfg_orig & ~(uint64_t)GMAC_CFG_LBE_MSK) | GMAC_CFG_LBE_MAC | GMAC_CFG_RE | GMAC_CFG_TE |
@@ -240,8 +288,10 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
                r.cfg);
     }
     writel(GMAC_OP_SR | GMAC_OP_ST, r.op_mode);
+    /* 最后交出发送描述符：写 OWN 即启动本次发送，所以必须放在所有配置完成之后。 */
     diag_mem_write32(GMAC_DESC_W0_FLAG, tx_desc); /* 最后交出发送描述符：写 OWN 即启动本次发送 */
 
+    /* 先等发送完成；超时说明 DMA/控制器未工作，直接判失败。 */
     if (gmac_wait_desc(tx_desc) != 0)
     {
         DIAG_LOG("diag: gmac%u loopback tx timeout, status=0x%08lx\r\n", gc->ch, (unsigned long)readl(r.status));
@@ -249,7 +299,10 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
     }
     else if ((gc->mode != DIAG_GMAC_INTERNAL_LB))
     {
-        /* 外部链路且无环回条件：发送侧完成即认为通路可用，不做收发比对 */
+        /*
+         * 外部链路且无环回条件：发送侧完成即认为通路可用，不做收发比对。
+         * 这属于能力限制而不是故障，日志里会明确说明。
+         */
         DIAG_LOG("diag: gmac%u external link: tx done, no loopback partner, rx compare skipped\r\n", gc->ch);
     }
     else if (gmac_wait_desc(rx_desc) != 0)
@@ -269,7 +322,10 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
         ret = err;
     }
 
-    /* 无论结果如何都还原现场：停 DMA、恢复环地址与配置、擦掉描述符 */
+    /*
+     * 无论结果如何都还原现场：停 DMA、恢复环地址与控制器配置、擦掉描述符。
+     * 这样即使测试失败，业务随后接管 GMAC 时也不会看到半初始化的状态。
+     */
     writel(op_orig, r.op_mode);
     writel(tx_list_orig, r.tx_list);
     writel(rx_list_orig, r.rx_list);
@@ -289,6 +345,12 @@ static int gmac_loopback_once(const diag_gmac_comm_conf_t *gc, int err)
     return (ret != 0) ? 1 : 0;
 }
 
+/*
+ * 根据链路模式选择错误码并调用一轮回环测试：
+ * 内部回环失败报 ERR_GMAC_LOOPBACK，外部链路失败报 ERR_CM_FUNC；
+ * 把模式到错误码的映射集中在这里，调用方只报告成功或失败即可。
+ * 返回 -1 表示前提不足（禁用不报错），返回 0 表示通过或禁用。
+ */
 static int gmac_comm_diag(const diag_gmac_comm_conf_t *gc)
 {
     int err = (gc->mode == DIAG_GMAC_EXTERNAL) ? ERR_CM_FUNC : ERR_GMAC_LOOPBACK;
@@ -301,6 +363,12 @@ static int gmac_comm_diag(const diag_gmac_comm_conf_t *gc)
     return (r > 0) ? err : 0;
 }
 
+/*
+ * 前提检查：板级配置了 GMAC 通道与诊断独占的描述符/缓冲地址，移植层有延时能力，
+ * 且芯片层能解析控制器寄存器。任一不满足则不建片（缺失非错误）。
+ * 板级没接 GMAC 或没有预留诊断独占内存时，本项在能力协商中记为缺失，
+ * 不会生成运行期时间片，避免把“这块板没有此功能”误报成链路故障。
+ */
 int diag_feat_gmac_ready(void)
 {
     const diag_board_conf_t     *board = diag_board();
@@ -319,6 +387,11 @@ int diag_feat_gmac_ready(void)
     return (gmac_fetch_regs(gc->ch, &r) == 1) ? 1 : 0;
 }
 
+/*
+ * 功能执行入口：只在 BOOT 阶段执行（会占用描述符环和 DMA），运行阶段直接返回 0。
+ * 这样周期诊断只做只读寄存器巡检，不会与业务收发争抢描述符环。
+ * 模式为 NONE 或未给出描述符/缓冲地址时跳过；否则调用 gmac_comm_diag。
+ */
 int diag_feat_gmac_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();

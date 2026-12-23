@@ -5,6 +5,22 @@
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
  * 合同需求:   R2.1 / R2.2 / R2.3 的芯片寄存器覆盖面扩展（交叉开关地址窗口）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
+ *
+ * 需求对应与硬件约束：
+ *   交叉开关决定 CPU 核、缓存和总线设备能看到哪些地址窗口；窗口的 BASE/MASK/MMAP
+ *   必须保持稳定，否则会出现地址映射错乱。因此这里把三类寄存器全部标记为
+ *   CYCLE_READ，在运行期持续与上电基准比对，发现被意外改写就立刻报错。
+ *   三个主子系统（CORE0/CORE1/SCACHE0）各 8 个窗口，共 72 条描述项；
+ *   地址通过固定的系统控制基址加偏移描述，基址函数不区分通道（只有 1 个实例）。
+ *   本文件只提供寄存器级读写/基准检查，不主动修改窗口映射。
+ *
+ *   为什么把 BASE/MASK/MMAP 都纳入周期比对：
+ *   三者共同决定一个地址窗口是否生效以及映射到哪个目标。BASE 或 MASK 被改写会让
+ *   窗口覆盖范围变化，MMAP 被改写会把访问导向错误设备；运行期任何一项漂移都可能
+ *   造成“某个外设突然访问不到”或“访问串到别的设备”，因此全部作为只读监控对象。
+ *
+ *   地址访问宽度说明：这些寄存器是 64 位，必须按 64 位读写；若按 32 位访问会只改
+ *   低半部分，而诊断表按完整 64 位比较，可能产生不一致结果。
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -12,7 +28,10 @@
 #include "errno_diag.h"
 #include "diag_groups.h"
 
-/* 交叉开关寄存器描述 */
+/*
+ * 交叉开关寄存器描述：每个窗口由 BASE（窗口基地址）、MASK（地址比较位）和
+ * MMAP（映射目标/属性）组成；比较位只覆盖地址中需要核对的部分，保留位不参与判定。
+ */
 static reg_t cross_switch_reg[] = {
     /* CORE0 地址窗口 BASE 寄存器 */
     {"CORE0_WIN0_BASE", 0x0, 0x3FF02000, 0x000000FFFFFFFFFF, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
@@ -105,12 +124,20 @@ static reg_t cross_switch_reg[] = {
     {"SCACHE0_WIN7_MMAP", 0x0, 0x3FF022B8, 0x000000FFFFFFFF7F, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}};
 #define CROSS_SWITCH_REG_SIZE (sizeof(cross_switch_reg) / sizeof(cross_switch_reg[ 0 ]))
 
+/*
+ * 交叉开关基址：芯片内部系统控制区偏移 0 处，经未缓存转换后返回；
+ * 忽略通道号是因为该控制器只有一个实例。
+ */
 static uint64_t cross_switch_base(uint64_t ch)
 {
     (void)ch;
     return TO_UNCAC(0x0);
 }
 
+/*
+ * 交叉开关寄存器诊断入口：把基址和整张表交给统一引擎，按阶段执行初值/读写
+ * （BOOT）或周期基准比对（RUN），并把结果归一成 cross_switch 专属错误码。
+ */
 int diag_cross_switch_reg(uint64_t ch, diag_phase_t phase)
 {
     return diag_map_reg_err(peripheral_diag(cross_switch_base(ch), cross_switch_reg, CROSS_SWITCH_REG_SIZE, phase),

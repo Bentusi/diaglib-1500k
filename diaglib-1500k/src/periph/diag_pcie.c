@@ -5,6 +5,14 @@
  *             换芯片/换外设只需增删本目录下的文件，总体配置与调度器不用动。
  * 合同需求:   R2.1 / R2.2 / R2.3 的芯片寄存器覆盖面扩展（PCIe 配置空间视图）
  *             对照与验收：docs/代码清单.xlsx「需求对照」表（含差异说明与主机自检用例）
+ *
+ * 需求对应与硬件约束：
+ *   PCIe 配置空间分为根复合体配置头（设备标识、命令、BAR、电源管理、中断等）
+ *   和端口配置区（链路控制/状态、流控、中断使能位、地址译码与 MSI 等）。厂商/设备
+ *   ID 等出厂只读标识作为运行期基准最可靠；命令/BAR/端口地址译码可能被 BIOS
+ *   或业务合法重配，因此不标 CYCLE_READ，只在上电阶段做初值与读写自检。
+ *   状态/清除/只读实时寄存器标 NO_NEED_DIAG，避免写模板影响链路。
+ *   两组的基址分别来自内部地址窗口和 PCI 配置地址映射，通道均只有 1 个。
  ****************************************************************################################**/
 
 #include "peripheral_reg.h"
@@ -13,7 +21,7 @@
 #include "diag_groups.h"
 
 /* pcie寄存器描述
- * 只标配置空间里出厂即固定的只读标识（VID/DID）做基线：其余头寄存器
+ * 只标配置空间里出厂即固定的只读标识（VID/DID）做基准：其余头寄存器
  * （命令/ BAR/中断路由）可能被 BIOS 或业务重配，标了会把正常重配误报为位翻转。 */
 static reg_t pcie_config_reg[] = {
     {"VID", 0x0000000000000014, 0x00, 0x000000000000FFFF, 16, INIT_VALUE | CYCLE_READ, 0},
@@ -51,7 +59,7 @@ static reg_t pcie_config_reg[] = {
 
 /* pcie端口配置寄存器描述
  * 同样不标 CYCLE_READ：端口控制/地址译码寄存器在链路重训练或资源重分配时会被重写，
- * 没有稳定的运行期基线可比。 */
+ * 没有稳定的运行期基准可比。 */
 static reg_t pcie_port_config_reg[] = {
     /* PCIe端口控制寄存器 0 */
     {"PCIE_PORT_CTRL0", 0x00000000e8ff004c, 0x00, 0x0000000007FFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
@@ -77,7 +85,7 @@ static reg_t pcie_port_config_reg[] = {
     /* PCIe端口中断清除寄存器 */
     {"PCIE_PORT_INT_CLR", 0x0000000001000000, 0x1c, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
 
-    /* PCIe端口中断掩码寄存器 */
+    /* PCIe端口中断使能/屏蔽寄存器 */
     {"PCIE_PORT_INT_MASK", 0x000000002bffffff, 0x20, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
 
     /* PCIe端口控制寄存器 2 */
@@ -104,10 +112,10 @@ static reg_t pcie_port_config_reg[] = {
     /* MSI消息发送寄存器 */
     {"MSI_MSG_SNED", 0x0000000000000000, 0x5c, 0x0000000000000FFF, 32, INIT_VALUE | READ_WRITE, 0},
 
-    /* 地址译码掩码寄存器 0 */
+    /* 地址译码比较位寄存器 0 */
     {"ADDR_CONV_MASK0", 0x0000000000000000, 0x68, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
 
-    /* 地址译码掩码寄存器 1 */
+    /* 地址译码比较位寄存器 1 */
     {"ADDR_CONV_MASK1", 0x0000000000000000, 0x6c, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
 
     /* 地址译码转换寄存器 0 */
@@ -122,10 +130,10 @@ static reg_t pcie_port_config_reg[] = {
     /* 用户定义消息数据负载读取端口 1 */
     {"USER_MSG_DATA1", 0x0000000000000000, 0x7C, 0x00000000FFFFFFFF, 32, NO_NEED_DIAG, 0},
 
-    /* EP模式地址译码掩码寄存器 0 */
+    /* EP模式地址译码比较位寄存器 0 */
     {"EP_ADDR_MASK0", 0x0000000000000000, 0x80, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
 
-    /* EP模式地址译码掩码寄存器 1 */
+    /* EP模式地址译码比较位寄存器 1 */
     {"EP_ADDR_MASK1", 0x0000000000000000, 0x84, 0x00000000FFFFFFFF, 32, INIT_VALUE | READ_WRITE, 0},
 
     /* EP模式地址译码转换地址寄存器 0 */
@@ -136,24 +144,28 @@ static reg_t pcie_port_config_reg[] = {
 };
 #define PCIE_PORT_CONFIG_REG_SIZE (sizeof(pcie_port_config_reg) / sizeof(pcie_port_config_reg[ 0 ]))
 
+/* 根复合体配置空间基址：内部 0x1a004800 地址窗口，单实例。 */
 static uint64_t pcie_conf_base(uint64_t ch)
 {
     (void)ch;
     return TO_UNCAC(0x1a004800);
 }
 
+/* PCIe 端口配置空间基址：PCI 设备 9、功能 0 的配置窗口。 */
 static uint64_t pcie_port_conf_base(uint64_t ch)
 {
     (void)ch;
     return PCI_ADDR(9, 0);
 }
 
+/* 根复合体配置寄存器诊断入口：统一引擎按阶段检查并映射为 PCIe 配置错误码。 */
 int diag_pcie_conf_reg(uint64_t ch, diag_phase_t phase)
 {
     return diag_map_reg_err(peripheral_diag(pcie_conf_base(ch), pcie_config_reg, PCIE_CONFIG_REG_SIZE, phase),
                             ERR_PCIE_CONF_REG_INIT_VAL, ERR_PCIE_CONF_REG_WR);
 }
 
+/* PCIe 端口配置寄存器诊断入口：与配置头共用引擎，错误码独立。 */
 int diag_pcie_port_conf_reg(uint64_t ch, diag_phase_t phase)
 {
     return diag_map_reg_err(peripheral_diag(pcie_port_conf_base(ch), pcie_port_config_reg, PCIE_PORT_CONFIG_REG_SIZE, phase),

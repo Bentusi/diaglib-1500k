@@ -11,6 +11,31 @@
  *            SIM_FAULT_I2C_NAK     → 任何寻址都应答失败（模拟从设备没贴/上拉没贴/地址填错）
  *            SIM_FAULT_I2C_CORRUPT → 应答正常但回读数据被改写（模拟 SDA 串扰/位错）
  *
+ *            事务阶段说明（初学者按这个顺序理解）：
+ *              1) 诊断先向 TXR 写从机地址字节（高 7 位为地址、最低位是读写方向），
+ *                 再写 CR 的 START 位发起起始条件；
+ *              2) 模型收到 START 后期待地址，然后根据命令方向区分写事务或读事务；
+ *              3) 写事务的第一个数据字节作为 EEPROM 内部寄存器指针，之后的数据写入
+ *                 mem[指针] 并自动递增指针；读事务在寻址成功后立即取当前指针字节返回；
+ *              4) 任何阶段寻址失败都会置 SR.NACK，诊断据此判断从机不存在或不应答；
+ *              5) 模型把整个事务当作“同步完成”，所以 SR.BUSY/TIP 恒为 0，只保留 NACK 位。
+ *
+ *            为什么 TXR/RXR 和 CR/SR 要挂读写两个不同回调：
+ *            芯片手册把发送/接收缓冲复用在同一个偏移，把命令/状态复用在另一个偏移，
+ *            硬件靠“写操作 vs 读操作”区分方向。模拟器只能通过为一对地址分别设置
+ *            读回调和写回调来复现这种“同名不同义”的寄存器，否则写命令会覆盖状态值。
+ *
+ *            诊断与模型的交互顺序（写操作）：
+ *              写 CTR（预先由 attach 设好）-> 写 TXR 压入地址字节 -> 写 CR 启动 ->
+ *              写 TXR 压入寄存器指针 -> 写 CR 继续 -> 读 SR 看是否 NACK -> 读 RXR。
+ *            每次写 CR 都会把当前 TX 缓冲里累积的字节一次性处理掉，所以诊断可以
+ *            把地址、指针和数据分多次写入，也可以在最后一次写入时一起处理。
+ *
+ *            模型限制：
+ *              - 不模拟时钟拉伸、仲裁、上拉电平和多主机冲突；
+ *              - 总线忙/传输中状态位恒为 0，适用于同步完成的简化模型；
+ *              - 每个从设备只有 256 字节，寄存器指针按 8 位自动回绕。
+ *
  *            挂载时把 CTR 的使能位置上，代表"bootloader/业务已把该总线初始化"这一板级前提；
  *            未初始化时功能诊断会自己跳过探测（见 diag_feat_i2c.c 的判定）。
  **************************************************************************************************/
@@ -23,11 +48,23 @@
 #include "diaglib/peripheral_reg.h"
 #include "diaglib/diag_config.h"
 
+/*
+ * 模型规模常量：
+ *   - 最多模拟 4 条总线，每条总线最多带 8 个从设备；
+ *   - 每个从设备内部用 256 字节数组模拟 EEPROM 或寄存器文件；
+ *   - FIFO 深度取 8，一次诊断事务最多携带 8 个字节（地址+寄存器指针+若干数据），
+ *     超出部分被丢弃，模拟硬件发送缓冲容量有限时写满为止。
+ */
 #define SIM_I2C_MAX_BUS   (4u)
 #define SIM_I2C_MAX_SLAVE (8u)
 #define SIM_I2C_FIFO      (8u)
 
-/* 控制器位定义（与 src/feat/diag_feat_i2c.c 保持一致，[待手册核对]） */
+/*
+ * 控制器位定义（与 src/feat/diag_feat_i2c.c 保持一致，[待手册核对]）。
+ * 这些位的位置来自项目现有驱动；不同厂商 I2C 控制器定义不同，上板前必须对照
+ * LS2K1500 手册确认。其中控制寄存器（CR）的 ENABLE/START/STOP/CMD 是“写指令”，
+ * 状态寄存器（SR）的 BUSY/TIP/NACK 是“读状态”，虽然共用同一偏移但含义完全不同。
+ */
 #define SIM_I2C_ENABLE (0x01u)
 #define SIM_I2C_START  (0x02u)
 #define SIM_I2C_STOP   (0x04u)
@@ -37,11 +74,19 @@
 #define SIM_I2C_TIP    (0x02u)
 #define SIM_I2C_NACK   (0x04u)
 
-/* 一次事务里主机的期望阶段 */
+/*
+ * 解析器状态：收到起始条件后先期待从机地址，然后期待 EEPROM 寄存器指针，
+ * 之后才是数据阶段。用显式状态机而不是靠字节计数，是为了支持“读事务只发地址
+ * 不发寄存器指针”这种常见写法，也便于在 NACK 时立即停止后续处理。
+ */
 #define SIM_I2C_EXP_ADDR (0u)
 #define SIM_I2C_EXP_REG  (1u)
 #define SIM_I2C_EXP_DATA (2u)
 
+/*
+ * 模拟从设备：bus/addr 来自板级配置（7 位从机地址）；mem 模拟其内部存储；
+ * reg 是读写共享的“当前寄存器指针”，每次访问后自动加 1，模拟 EEPROM 连续读。
+ */
 typedef struct
 {
     uint8_t bus;
@@ -51,6 +96,14 @@ typedef struct
     uint8_t used;
 } sim_i2c_slave_t;
 
+/*
+ * 单条总线的运行状态：
+ *   - tx 暂存诊断写入发送缓冲的字节，写 CR 时一次性处理；
+ *   - rx/rx_i 保存读回来的字节，诊断逐次读 RXR 时依次取出；
+ *   - sr 只保存需要反馈给软件的 NACK 位（BUSY/TIP 恒 0）；
+ *   - expect 记录事务解析阶段，cur 指向本次寻址到的从设备（-1 表示无）。
+ * 之所以用 8 字节小数组做 FIFO，是因为诊断事务很短，且能模拟发送缓冲满时丢弃。
+ */
 typedef struct
 {
     uint64_t a_data; /* TXR 写 / RXR 读 */
@@ -69,6 +122,7 @@ static sim_i2c_bus_t   g_i2c[ SIM_I2C_MAX_BUS ];
 static sim_i2c_slave_t g_slaves[ SIM_I2C_MAX_SLAVE ];
 static uint32_t        g_slave_cnt;
 
+/* 按“总线号 + 7 位从机地址”查找板级登记过的模拟从设备，找不到返回 -1。 */
 static int sim_i2c_find_slave(uint8_t bus, uint8_t addr)
 {
     uint32_t i;
@@ -83,7 +137,14 @@ static int sim_i2c_find_slave(uint8_t bus, uint8_t addr)
     return -1;
 }
 
-/* 从设备应答一个字节：写=落到 mem，读=回填到 rx fifo */
+/*
+ * 从设备应答一个字节：
+ *   - 读方向：从 mem[reg] 取数，若打开 CORRUPT 故障则按位取反，放入 rx 缓冲区
+ *     并递增寄存器指针（模拟连续地址读）；
+ *   - 写方向：若当前处于“期待寄存器指针”阶段，则写入 reg 并切到数据阶段；
+ *     否则把数据写入 mem[reg] 并递增指针。
+ * 这就是 EEPROM 常见的“先写地址指针、再读写连续数据”协议，诊断正是按此流程测试。
+ */
 static void sim_i2c_touch(sim_i2c_bus_t *b, sim_i2c_slave_t *sl, uint8_t byte, int is_read)
 {
     if (is_read)
@@ -106,6 +167,18 @@ static void sim_i2c_touch(sim_i2c_bus_t *b, sim_i2c_slave_t *sl, uint8_t byte, i
     sl->reg            = (uint8_t)(sl->reg + 1u);
 }
 
+/*
+ * 执行一次主机命令（写 CR 触发）：
+ *   1) 清除上次 NACK 状态；若命令含 START，则重置解析状态和接收计数；
+ *   2) 依次处理 tx 缓冲区中的字节：先解析地址字节（最低位表示读/写方向），
+ *      查不到从设备或故障注入 NAK 时置 NACK 并中止；
+ *   3) 找到从设备后按方向调用 touch 处理后续字节：写方向先设寄存器指针再写数据，
+ *      读方向第一个字节立即产生；
+ *   4) 处理完清空 tx_n，等待下一次事务。
+ */
+/* 读方向处理细节：寻址成功后立刻调用一次 touch 产生第一个字节，
+   之后 tx 里每多一个字节（通常没有）都继续产生读字节；写方向则把地址后的
+   第一个字节当作寄存器指针，后续字节才写入数据区。 */
 static void sim_i2c_run(sim_i2c_bus_t *b, uint8_t cmd)
 {
     uint8_t i;
@@ -158,6 +231,7 @@ static void sim_i2c_run(sim_i2c_bus_t *b, uint8_t cmd)
     b->tx_n = 0;
 }
 
+/* 读 RXR：从接收缓冲区按序取一个字节；缓冲区空时返回 0，模拟总线无数据。 */
 static uint64_t sim_i2c_read_data(uint64_t addr, uint32_t width, void *ctx)
 {
     sim_i2c_bus_t *b = (sim_i2c_bus_t *)ctx;
@@ -173,6 +247,7 @@ static uint64_t sim_i2c_read_data(uint64_t addr, uint32_t width, void *ctx)
     return 0;
 }
 
+/* 写 TXR：把待发送字节压入发送缓冲；缓冲满后丢弃后续字节（与硬件发送 FIFO 满一致）。 */
 static void sim_i2c_write_data(uint64_t addr, uint32_t width, uint64_t val, void *ctx)
 {
     sim_i2c_bus_t *b = (sim_i2c_bus_t *)ctx;
@@ -186,6 +261,10 @@ static void sim_i2c_write_data(uint64_t addr, uint32_t width, uint64_t val, void
     }
 }
 
+/*
+ * 读 SR：返回状态位 BUSY/TIP/NACK。模型事务是同步完成的，因此 BUSY/TIP 恒 0，
+ * 诊断轮询“是否忙”会立刻通过；NACK 位保留到下一次写 CR 时清零，供诊断判断从机应答。
+ */
 static uint64_t sim_i2c_read_sr(uint64_t addr, uint32_t width, void *ctx)
 {
     sim_i2c_bus_t *b = (sim_i2c_bus_t *)ctx;
@@ -196,6 +275,7 @@ static uint64_t sim_i2c_read_sr(uint64_t addr, uint32_t width, void *ctx)
     return b->sr & (uint64_t)(SIM_I2C_BUSY | SIM_I2C_TIP | SIM_I2C_NACK);
 }
 
+/* 写 CR：把命令字交给事务状态机执行；命令中的 START/STOP/CMD 位决定事务方向与边界。 */
 static void sim_i2c_write_cr(uint64_t addr, uint32_t width, uint64_t val, void *ctx)
 {
     sim_i2c_bus_t *b = (sim_i2c_bus_t *)ctx;
@@ -205,6 +285,18 @@ static void sim_i2c_write_cr(uint64_t addr, uint32_t width, uint64_t val, void *
     sim_i2c_run(b, (uint8_t)val);
 }
 
+/*
+ * 按板级配置挂载 I2C 模型：
+ *   - 先登记所有 i2c_slaves（总线、地址），EEPROM 内容初始化为 0；
+ *   - 再为每个实际用到的总线查找 TXR/CR/CTR 寄存器地址，建立总线状态；
+ *   - 强制把 CTR 写成芯片表基准值（含使能位），表示“引导程序已初始化该总线”，
+ *     这样功能诊断的“控制器是否使能”前提与寄存器诊断看到同一个值；
+ *   - 最后给 TXR 和 CR 挂读写回调，分别模拟数据/命令复用和状态/控制复用。
+ * 未配置的从设备或找不到寄存器的总线不挂模型，功能诊断会按缺失自动禁用。
+ */
+/* 挂载时先查 CTR 使能位是否在表内：
+   若找不到 CTR 表项则回退到默认使能值；找到则直接采用表里的默认值，
+   这样“控制器已初始化”这一板级前提与寄存器级诊断看到同一份数据。 */
 void sim_i2c_attach(const diag_board_conf_t *board)
 {
     uint32_t i;
@@ -262,7 +354,7 @@ void sim_i2c_attach(const diag_board_conf_t *board)
         g_i2c[ i ].a_data = data;
         g_i2c[ i ].a_cmd  = cmd;
         g_i2c[ i ].cur    = -1;
-        /* 板级前提：该总线已被引导/业务初始化。按芯片表 CTR 的基线值刷（该基线本身就把
+        /* 板级前提：该总线已被引导/业务初始化。按芯片表 CTR 的基准值刷（该基准本身就把
            使能位算在内），这样寄存器级的复位值比对和功能级的"已初始化"判定看的是同一个值。 */
         {
             const reg_t *ctr_reg = diag_reg_lookup("i2c", "CTR");
@@ -275,6 +367,7 @@ void sim_i2c_attach(const diag_board_conf_t *board)
     }
 }
 
+/* 复位所有总线状态和从设备存储：每个测试用例开始前调用，避免上一轮写入残留。 */
 void sim_i2c_reset(void)
 {
     memset(g_i2c, 0, sizeof(g_i2c));

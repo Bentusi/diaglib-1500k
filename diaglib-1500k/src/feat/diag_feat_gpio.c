@@ -34,12 +34,24 @@
 #include "diaglib/diag_internal.h"
 #include "diaglib/errno_diag.h"
 
-#define GPIO_NODE_PINS (32u) /* node 侧一个 32-bit 寄存器覆盖 32 个引脚 */
+/*
+ * GPIO 诊断常量：
+ *   - node 侧一个 32 位寄存器覆盖 32 个引脚；
+ *   - 南桥侧按每 8 个引脚一组，共 8 组（oen0~oen7/o0~o7/i0~i7）；
+ *   - 输出翻转后等待 20us 再采样，保证电平稳定；
+ *   - 输出/输入方向配置按“oen 位 1=输出、0=输入”处理，若手册极性相反只需
+ *     翻转 probe 中的两处写入逻辑，判定流程不变。
+ */
+#define GPIO_NODE_PINS (32u) /* node 侧一个 32 位寄存器覆盖 32 个引脚 */
 #define GPIO_SB_GROUP  (8u)  /* 南桥侧每组 8 个引脚 */
 #define GPIO_SB_GROUPS (8u)  /* oen0~oen7 */
 #define GPIO_SETTLE_US (20u) /* 输出翻转后到采样的稳定时间 */
 
-/* 一个引脚的三件套：方向、输出锁存、输入采样，连同访问宽度与位掩码 */
+/*
+ * 一个 GPIO 引脚的解析结果：oen 方向寄存器、o 输出锁存器、i 输入采样寄存器，
+ * 以及各自的访问宽度和引脚对应的位。不同芯片侧（node 32 位/南桥 8 位分组）在解析时
+ * 统一成同一结构，后续的通断测试不必再关心寄存器布局差异。
+ */
 typedef struct
 {
     uint64_t oen;
@@ -53,6 +65,11 @@ typedef struct
     uint32_t i_w;
 } gpio_pin_t;
 
+/*
+ * 按寄存器宽度读取 GPIO 寄存器：1/2/4/8 字节分别对应 readb/readw/readl/readq。
+ * node 侧与南桥侧寄存器宽度不同，封装成统一入口后，通断测试不必重复判断位宽，
+ * 也保证每次访问都与芯片层表的宽度定义一致，避免用错总线宽度读到相邻寄存器。
+ */
 static uint64_t gpio_read_by_width(uint64_t addr, uint32_t w)
 {
     if (w == 8u)
@@ -70,6 +87,10 @@ static uint64_t gpio_read_by_width(uint64_t addr, uint32_t w)
     return readl(addr);
 }
 
+/*
+ * 按寄存器宽度写入 GPIO 寄存器；运行期写保护会在更底层拦截这些写操作，
+ * 因此这里不需要再判断阶段，避免上电与运行两套写入路径出现差异。
+ */
 static void gpio_write_by_width(uint64_t val, uint64_t addr, uint32_t w)
 {
     if (w == 8u)
@@ -90,7 +111,11 @@ static void gpio_write_by_width(uint64_t val, uint64_t addr, uint32_t w)
     }
 }
 
-/* 拼出南桥侧按组展开的寄存器名：prefix + 个位组号（oen0/o3/i7…） */
+/*
+ * 拼出南桥侧按组展开的寄存器名：前缀 + 组号个位，例如 oen0、o3、i7。
+ * 南桥 GPIO 每组 8 位引脚、共 8 组，名字由芯片层表统一登记；这里只做字符串拼接，
+ * 不引入 snprintf，避免裸机环境依赖 libc。
+ */
 static void gpio_sb_name(char *buf, const char *prefix, uint32_t grp)
 {
     uint32_t i = 0;
@@ -104,6 +129,14 @@ static void gpio_sb_name(char *buf, const char *prefix, uint32_t grp)
     buf[ i + 1 ] = '\0';
 }
 
+/*
+ * 把“设备类型 + 引脚号”解析成寄存器地址、引脚对应的位和位宽：
+ *   - node 侧通过寄存器表按名字查出 oen/o/i 地址，该引脚对应的位为 1<<pin；
+ *   - 南桥侧按每 8 引脚一组查 oenN/oN/iN，组内位号为 pin%8；
+ *   - 表里的允许引脚位决定该引脚是否可诊断：被业务占用或硬件不存在的位会被清掉，
+ *     本项对它返回“前提不成立”而不是给出虚假的失败。
+ * 返回 1 表示地址和引脚对应的位都可用，0 表示该引脚在当前硬件/表配置下不可诊断。
+ */
 static int gpio_pin_resolve(uint8_t dev, uint8_t pin, gpio_pin_t *p)
 {
     char     nm[40];
@@ -146,8 +179,7 @@ static int gpio_pin_resolve(uint8_t dev, uint8_t pin, gpio_pin_t *p)
         return 0;
     }
 
-    /* 表里的有效位决定该引脚是否可诊断：例如被业务/硬件占用的位会从掩码里剔掉，
-       本项对该位直接判"前提不成立"而不是给出一个假的失败。 */
+    /* 表里的允许引脚位决定该引脚是否可诊断：例如被业务/硬件占用的位会从允许列表中清掉。 */
     if ((p->oen == 0) || (p->o == 0) || (p->i == 0) || ((table_mask & bit_mask) == 0))
     {
         return 0;
@@ -158,13 +190,24 @@ static int gpio_pin_resolve(uint8_t dev, uint8_t pin, gpio_pin_t *p)
     return 1;
 }
 
-/* 采样输入端的逻辑电平（0/1） */
+/* 采样输入端逻辑电平：读取输入寄存器并取出本引脚对应位，返回 0 或 1。 */
 static uint64_t gpio_sample(const gpio_pin_t *in)
 {
     return (gpio_read_by_width(in->i, in->i_w) & in->i_mask) ? 1u : 0u;
 }
 
-/* 一对引脚的通断测试：两个电平各驱动一次并采样。返回 0 通过，非 0 为该对故障。 */
+/*
+ * 一对直连引脚的通断测试：
+ *   1) 解析输出端和输入端寄存器，任一不可解析按禁用返回 0；
+ *   2) 备份输出方向、输出锁存和输入方向原值；
+ *   3) 把输出端配成输出、输入端配成输入，先驱动低电平并等待稳定；
+ *   4) 分别驱动低、高两个电平并采样输入端，只要有一次不一致就判 ERR_GPIO_FUNC；
+ *      双向都跟随才能排除固定电平或上下拉把输入拉死造成的假通过；
+ *   5) 无论通过还是失败，最后都恢复三个寄存器原值，避免把业务引脚留在测试状态；
+ *      失败路径先恢复再返回，保证后续诊断或业务不会被测试电平卡住。
+ * 采样前留出 GPIO_SETTLE_US 稳定时间，供容性负载和走线延时建立。
+ * 只允许在 BOOT 阶段调用。
+ */
 static int gpio_probe_pair(const diag_gpio_pair_t *pr)
 {
     gpio_pin_t out, in;
@@ -180,16 +223,18 @@ static int gpio_probe_pair(const diag_gpio_pair_t *pr)
         return 0; /* 表里没有 = 该芯片不按本文件的方式提供 GPIO，禁用而非误判 */
     }
 
+    /* 读取并备份输出方向、输出锁存、输入方向原值，失败路径也必须能恢复。 */
     out_oen_orig = gpio_read_by_width(out.oen, out.oen_w);
     out_o_orig   = gpio_read_by_width(out.o, out.o_w);
     in_oen_orig  = gpio_read_by_width(in.oen, in.oen_w);
 
-    /* 输出端配成输出并先驱动低，输入端配成输入 */
+    /* 输出端配成输出并先驱动低，输入端配成输入，然后等电平稳定。 */
     gpio_write_by_width(out_oen_orig | out.oen_mask, out.oen, out.oen_w);
     gpio_write_by_width(out_o_orig & (uint64_t) ~out.o_mask, out.o, out.o_w);
     gpio_write_by_width(in_oen_orig & (uint64_t) ~in.oen_mask, in.oen, in.oen_w);
     (void)diag_feat_wait_us(GPIO_SETTLE_US);
 
+    /* 低/高两个方向各测一次：只有双向都能跟随才说明驱动与采样通路完好。 */
     for (level = 0; level < 2; level++)
     {
         uint64_t want = (uint64_t)level;
@@ -204,6 +249,7 @@ static int gpio_probe_pair(const diag_gpio_pair_t *pr)
         }
         (void)diag_feat_wait_us(GPIO_SETTLE_US);
 
+        /* 等稳定后采样输入端，比较它与当前驱动的电平是否一致。 */
         got = gpio_sample(&in);
         if (got != want)
         {
@@ -217,13 +263,19 @@ static int gpio_probe_pair(const diag_gpio_pair_t *pr)
         }
     }
 
+    /* 两次电平都跟随正确：恢复方向与输出锁存原值后返回通过。 */
     gpio_write_by_width(out_oen_orig, out.oen, out.oen_w);
     gpio_write_by_width(out_o_orig, out.o, out.o_w);
     gpio_write_by_width(in_oen_orig, in.oen, in.oen_w);
     return 0;
 }
 
-/* 该对引脚在芯片层表里是否齐备（不访问硬件） */
+/*
+ * 仅检查芯片层表里该对引脚的寄存器是否齐备，不访问硬件、不改变任何状态。
+ * 供 ready() 在建表阶段判断能否建出本项时间片；某一对解析失败时 ready()
+ * 会继续检查下一对，只要有一对可用就启用本项，避免因一对未接线导致整体禁用。
+ * 因为只查表，所以这里可以在建表阶段反复调用，不会提前驱动引脚。
+ */
 static int gpio_pair_addressable(const diag_gpio_pair_t *pr)
 {
     gpio_pin_t out, in;
@@ -232,6 +284,12 @@ static int gpio_pair_addressable(const diag_gpio_pair_t *pr)
             (gpio_pin_resolve(pr->in_dev, pr->in_pin, &in) == 1));
 }
 
+/*
+ * 前提检查：板级配置了至少一对直连 GPIO，移植层有延时能力，且至少有一对引脚
+ * 能在芯片层表中解析出完整寄存器。条件不满足则不建片，不报诊断错误。
+ * 因此没有预留直连引脚的板卡上，本项在能力协商时记为“缺失/禁用”，不会误报故障；
+ * 只有板级明确配置了可解析引脚对且移植层能等待时，才会生成对应时间片。
+ */
 int diag_feat_gpio_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -251,17 +309,24 @@ int diag_feat_gpio_ready(void)
     return 0;
 }
 
+/*
+ * 功能执行入口：遍历板级配置的所有直连引脚对，逐一做通断测试。
+ * 只允许 BOOT 阶段执行（会驱动引脚并改写方向寄存器）；运行阶段直接返回 0，
+ * 即使调度器误调用也不会产生任何写操作，保证运行期只读约束不被破坏。
+ * 遇到第一对故障立即返回 ERR_GPIO_FUNC，其余引脚对不再测试，便于先定位首要问题。
+ */
 int diag_feat_gpio_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();
     uint32_t                 i;
 
     (void)arg;
-    /* 翻转会驱动引脚，只在 BOOT 做 */
+    /* 翻转会驱动引脚，只在 BOOT 阶段做；运行阶段直接跳过。 */
     if ((phase != DIAG_PHASE_BOOT) || (board == NULL) || (board->gpio_pairs == NULL))
     {
         return 0;
     }
+    /* 逐对测试；遇到第一对故障就返回，后续引脚对不再测试。 */
     for (i = 0; i < board->gpio_cnt; i++)
     {
         int r = gpio_probe_pair(&board->gpio_pairs[ i ]);

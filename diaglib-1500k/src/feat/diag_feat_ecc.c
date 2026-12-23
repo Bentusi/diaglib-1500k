@@ -5,7 +5,7 @@
  *             对应进度报告"DDR ECC 30%"里缺的功能部分（寄存器级只能证明计数寄存器可读）。
  *
  *             对硬件/系统的设计要求（缺任一条该项从清单里跳过，记为缺失）：
- *               1) DDR 必须带 ECC 位（x72 拓扑）且 bootloader 内存训练时使能了 ECC 校验。
+ *               1) DDR 必须带 ECC 位（x72 连接方式）且 bootloader 内存训练时使能了 ECC 校验。
  *                  未使能时计数器恒为 0，本项会通过但毫无意义——所以要求板级配置显式填
  *                  ecc->present=1 作为"业主确认已使能"的声明，不填即记为缺失。
  *               2) ECC 计数/状态寄存器上电后可读（不在 power-gated 域、未被 bootloader 关闭统计）。
@@ -13,7 +13,7 @@
  *                  核对后填入 src/periph/diag_ddr_ecc.c，或由板级 ecc->cnt_base 覆盖。
  *               4) 计数语义按"累计值"处理（只比较增量）。若手册为"读清零/写清零"语义，
  *                  在本文件补一次清零即可，判定逻辑与本表都不用动。
- *               5) 位宽按芯片层表里的 bitwidth/mask 处理，计数溢出回绕在掩码内自然成立。
+ *               5) 位宽按芯片层表里的 bitwidth/mask 处理，计数溢出时按位数自然回绕。
  *
  *             判定式：
  *               UE 增量 > 0                     → ERR_DDR_ECC（不可纠错，必须报）
@@ -30,6 +30,11 @@
 #include "diaglib/diag_internal.h"
 #include "diaglib/errno_diag.h"
 
+/*
+ * 单个 ECC 计数寄存器的解析结果：绝对地址、访问字节宽度、计数比较位。
+ * 地址/宽度/比较位都来自芯片层寄存器表（经 diag_reg_lookup 查得），
+ * 因此不同芯片只要替换描述表即可，判定逻辑不变。
+ */
 typedef struct
 {
     uint64_t addr;
@@ -37,6 +42,14 @@ typedef struct
     uint64_t mask;
 } ecc_reg_t;
 
+/*
+ * 运行期滚动监测状态：
+ *   s_ecc_ce / s_ecc_ue / s_ecc_addr：三个计数/地址寄存器的解析结果；
+ *   s_ecc_last_*：上一次采样值，用来做差得到增量；
+ *   s_ecc_*_total：本诊断累计观察到的增量，用于 CE 预算判断和自检核对；
+ *   s_ecc_valid：寄存器是否已经成功解析；
+ *   s_ecc_seeded：是否已经记录过第一次采样，避免把上电前历史计数算成新增故障。
+ */
 static ecc_reg_t s_ecc_ce;      /* 可纠错错误计数 */
 static ecc_reg_t s_ecc_ue;      /* 不可纠错错误计数 */
 static ecc_reg_t s_ecc_addr;    /* 最近一次出错地址（仅日志用，可为 0） */
@@ -47,7 +60,11 @@ static uint64_t  s_ecc_ue_total;
 static int       s_ecc_valid;   /* 计数寄存器已解析成功 */
 static int       s_ecc_seeded;  /* 已建立首次采样基准 */
 
-/* 基址：板级覆盖优先，其次芯片层默认（0 = 芯片层未确认） */
+/*
+ * 获取 ECC 寄存器块基址：板级配置显式给出 cnt_base 时优先使用（便于不同板卡
+ * 内存控制器地址差异），否则使用芯片层默认值；两者都没有（返回 0）表示当前
+ * 芯片表尚未核对，本项按前提不足禁用。
+ */
 static uint64_t ecc_base(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -59,11 +76,16 @@ static uint64_t ecc_base(void)
     return diag_ddr_ecc_base();
 }
 
+/*
+ * 按寄存器名解析一个 ECC 计数器：从芯片层表取偏移/位宽/比较位，加上基址得到
+ * 绝对地址。寄存器未确认、名字不存在或基址未知时返回 0 并清空输出。
+ */
 static int ecc_fetch(ecc_reg_t *out, const char *name)
 {
     const reg_t *reg = diag_reg_lookup("ddr_ecc", name);
     uint64_t     base = ecc_base();
 
+    /* 先清空输出，保证失败时调用方看到“不可用”而不是脏值。 */
     out->addr   = 0;
     out->width  = 0;
     out->mask   = 0;
@@ -77,6 +99,11 @@ static int ecc_fetch(ecc_reg_t *out, const char *name)
     return 1;
 }
 
+/*
+ * 按寄存器声明的字节宽度读取计数，并用 mask 截出需要比较的位。
+ * 计数寄存器在硬件上可能是 8/16/32/64 位，访问宽度必须匹配，否则可能读到
+ * 相邻寄存器或触发总线异常；mask 则把未定义位屏蔽掉，便于后续比较。
+ */
 static uint64_t ecc_read(const ecc_reg_t *r)
 {
     uint64_t v;
@@ -104,7 +131,10 @@ static uint64_t ecc_read(const ecc_reg_t *r)
     return v & r->mask;
 }
 
-/* 计数寄存器在掩码内做差，天然处理回绕 */
+/*
+ * 计算两次采样之间的增量：在 mask 限定的计数范围内做减法，天然处理计数器回绕。
+ * 例如 16 位计数器从 0xFFFE 到 0x0002，按 16 位计数范围计算得到 4，而不是负数。
+ */
 static uint64_t ecc_delta(uint64_t now, uint64_t prev, uint64_t mask)
 {
     if (mask == 0)
@@ -114,6 +144,10 @@ static uint64_t ecc_delta(uint64_t now, uint64_t prev, uint64_t mask)
     return (now - prev) & mask;
 }
 
+/*
+ * 一次性解析 CE/UE 必需寄存器，并尝试解析可选的错误地址寄存器。
+ * 返回 1 表示两个必需计数器都可用；地址寄存器取不到只是少一条日志信息，不影响判定。
+ */
 static int ecc_fetch_all(void)
 {
     int have_ce = ecc_fetch(&s_ecc_ce, "ecc_err_cnt");
@@ -123,6 +157,10 @@ static int ecc_fetch_all(void)
     return (have_ce && have_ue) ? 1 : 0;
 }
 
+/*
+ * 前提检查：板级配置显式声明 ECC 已由 bootloader 使能（present=1），且芯片层
+ * 计数器寄存器可解析。未声明 present 视为板子没启用 ECC，本项禁用（缺失非错误）。
+ */
 int diag_feat_ecc_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -134,6 +172,12 @@ int diag_feat_ecc_ready(void)
     return ecc_fetch_all();
 }
 
+/*
+ * ECC 监测执行：BOOT 首轮建立采样基准，之后每次运行期调用做增量判定。
+ * 判定规则（见文件头）：出现新的不可纠错错误 UE 立即报错；可纠错错误 CE 按
+ * ce_warn 预算判定，ce_warn=0 表示任何新增 CE 都算超限（避免把潜在劣化当正常）。
+ * 本项只读寄存器和比较历史值，不写任何硬件、不忙等，可安全进入运行序列。
+ */
 int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();
@@ -159,8 +203,10 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
 
     if (!s_ecc_seeded)
     {
-        /* 首次采样：只记录基准，不对"上电前就已经存在的计数"负责
-           （历史计数由 BOOT 阶段的 ue!=0 检查兜住） */
+        /*
+     * 首次采样：只记录基准，不对“上电前就已经存在的计数”负责（历史计数由
+     * BOOT 阶段的 ue!=0 检查兜住）。这样重复初始化时不会把上次累计值误当成本轮故障。
+     */
         s_ecc_seeded  = 1;
         s_ecc_last_ce = ce;
         s_ecc_last_ue = ue;
@@ -173,6 +219,7 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
         return 0;
     }
 
+    /* 与上次采样做差得到本次新增 CE/UE；随后更新基准和累计值。 */
     d_ce = ecc_delta(ce, s_ecc_last_ce, s_ecc_ce.mask);
     d_ue = ecc_delta(ue, s_ecc_last_ue, s_ecc_ue.mask);
     s_ecc_last_ce = ce;
@@ -180,6 +227,7 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
     s_ecc_ce_total += d_ce;
     s_ecc_ue_total += d_ue;
 
+    /* 不可纠错错误意味着数据已损坏，无论预算如何都立即判定失败。 */
     if (d_ue != 0)
     {
         DIAG_LOG("diag: ddr ecc uncorrectable error: ue_cnt=%lu delta=%lu err_addr=0x%lx\r\n", (unsigned long)ue,
@@ -187,6 +235,10 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
         return ERR_DDR_ECC;
     }
 
+    /*
+     * 可纠错错误按板级预算判定：ce_warn=0 代表不允许任何新增 CE；
+     * 非 0 则比较累计 CE 是否超过预算，超过说明介质劣化趋势不可接受。
+     */
     ce_warn = (board->ecc->ce_warn != 0u) ? (uint64_t)board->ecc->ce_warn : 0u;
     if ((ce_warn == 0u) ? (d_ce != 0) : (s_ecc_ce_total > ce_warn))
     {
@@ -197,13 +249,17 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
     return 0;
 }
 
-/* 供主机自检核对：本诊断累计观察到的可纠错（which=1）/ 不可纠错错误次数 */
+/* 供主机自检核对：本诊断累计观察到的可纠错（which=1）/ 不可纠错错误次数。 */
 uint32_t diag_feat_ecc_totals(uint32_t which)
 {
     return (uint32_t)((which == 1u) ? s_ecc_ce_total : s_ecc_ue_total);
 }
 
-/* 复位滚动基准：上电全诊断开始前调用，避免拿跨阶段的增量做判定 */
+/*
+ * 复位滚动基准：上电全诊断开始前由调度器调用，清掉上次运行的采样与累计值，
+ * 同时把“寄存器已解析”标记清掉，让下一轮重新解析。这样连续跑多块板/重复初始化
+ * 时不会拿上一轮的数据做差导致误报。
+ */
 void diag_feat_ecc_reset(void)
 {
     s_ecc_last_ce  = 0;

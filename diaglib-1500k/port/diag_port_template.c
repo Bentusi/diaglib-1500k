@@ -141,6 +141,7 @@ static const diag_config_t g_diag_cfg = {
     .stop_on_error       = 0u, /* 上电跑完全部项，便于一次拿到完整故障清单 */
 };
 
+/* 板端启动入口：先绑定链接段工作区并装载配置，再执行一次上电全范围诊断。 */
 int diag_board_setup(void)
 {
     int err;

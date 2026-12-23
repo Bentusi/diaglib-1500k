@@ -26,7 +26,14 @@
 #include "diaglib/diag_internal.h"
 #include "diaglib/errno_diag.h"
 
-/* 16550 兼容位定义：属于协议层常量，与芯片型号无关 */
+/*
+ * 16550 兼容串口位定义（协议层常量，不是芯片地址）：
+ *   LCR：线路控制寄存器，LOOP 控制内部回环，DLAB 是分频寄存器访问开关；
+ *   MCR：调制解调控制寄存器，AFCE 自动流控、OUT2 等控制回环数据通路；
+ *   IER：中断使能，回环期间关闭接收中断，避免打断轮询；
+ *   LSR：线路状态寄存器，DR 表示收到数据，ERR 汇总溢出/校验/帧错误。
+ * 诊断不写任何地址常量，寄存器地址全部按名字从芯片层表取。
+ */
 #define UART_LCR_LOOP     (0x10u) /* bit4：发送移位器输出接回接收输入 */
 #define UART_LCR_DLAB     (0x80u) /* bit7：本诊断不碰，只在恢复原值时保持不动 */
 #define UART_MCR_AFCE     (0x20u) /* bit5：自动流控，环回期间必须关闭 */
@@ -40,24 +47,36 @@
 #define UART_LOOP_PAT0    (0xA5u)
 #define UART_LOOP_PAT1    (0x5Au)
 
-/* RUN 阶段累计的线路错误位（只读监控，跨时间片累加，供验收清单核对趋势） */
+/*
+ * 运行期只读监控累计到的线路错误位（OE/PE/FE）。
+ * 只做按位或统计，不清除硬件状态、不写寄存器；供主机自检与验收时核对是否出现过
+ * 通信错误。因为跨时间片累计，新一轮上电前由 diag_feat_uart_reset 清零。
+ */
 static uint32_t s_uart_lsr_err;
 
+/* 轮询回调的上下文：保存 LSR 寄存器地址，避免回调里再查表。 */
 typedef struct
 {
     uint64_t lsr;
 } uart_lsr_ctx_t;
 
+/* 读取线路状态寄存器：供通用轮询工具判断接收数据是否就绪。 */
 static uint64_t uart_read_lsr(void *ctx)
 {
     return readb(((uart_lsr_ctx_t *)ctx)->lsr);
 }
 
-/* 一发一收：地址都由调用方按名字从表里取好，本函数不做任何地址推算 */
+/*
+ * 一次内部环回收发：写一个测试字节到发送数据寄存器，轮询等待接收就绪，
+ * 再读回数据并检查是否一致、线路状态是否无错。
+ * 返回 0 表示收发的字节和状态都正常，-1 表示超时、数据不符或存在线路错误。
+ * 地址由调用方按名字解析好传入，本函数不推算地址，也不切换模式。
+ */
 static int uart_loopback_once(uint64_t dat_addr, uint64_t lsr_addr, uint8_t pattern, uint8_t *got)
 {
     uart_lsr_ctx_t ctx = { lsr_addr };
 
+    /* 先发出字节，再在有限次数内等待 DR（数据就绪）置位。 */
     writeb(pattern, dat_addr);
     if (diag_feat_poll(uart_read_lsr, &ctx, UART_LSR_DR, UART_LSR_DR, UART_LOOP_TRIES, UART_LOOP_STEP_US) != 1)
     {
@@ -67,6 +86,16 @@ static int uart_loopback_once(uint64_t dat_addr, uint64_t lsr_addr, uint8_t patt
     return ((*got == pattern) && ((readb(lsr_addr) & UART_LSR_ERR) == 0)) ? 0 : -1;
 }
 
+/*
+ * UART 上电内部环回诊断：通过 LCR.LOOP 把发送端内部接回接收端，发两个互补字节
+ * （0xA5/0x5A）验证收发数据通路。流程：
+ *   1) 按名字取 DAT/LCR/MCR/IER/LSR 地址，任一缺失按“禁用”返回 0；
+ *   2) 备份 LCR/MCR/IER 原值；
+ *   3) 关闭接收中断与自动流控、打开内部环回，保留 DLAB 原值不动；
+ *   4) 清掉残留字节后连续测两个图样，任一失败报 ERR_UART_LOOPBACK；
+ *   5) 无论成功失败都恢复三个寄存器原值，避免影响业务串口。
+ * 只允许在 BOOT 阶段调用；会写寄存器，运行阶段绝不进入。
+ */
 static int uart_loop_diag(const diag_uart_comm_conf_t *uc)
 {
     uint64_t lcr_addr, mcr_addr, ier_addr, dat_addr, lsr_addr;
@@ -86,15 +115,20 @@ static int uart_loop_diag(const diag_uart_comm_conf_t *uc)
         return 0; /* 表里没有 = 这颗芯片不按本文件的方式提供 UART，禁用而非误判 */
     }
 
+    /* 先保存原值：后面任何返回路径都要据此恢复。 */
     lcr_orig = readb(lcr_addr);
     mcr_orig = readb(mcr_addr);
     ier_orig = readb(ier_addr);
 
-    /* 关接收中断（本诊断靠轮询）→ 关自动流控并置 OUT1/OUT2 → 打开 LOOP，全程保留 DLAB 原值 */
+    /*
+     * 关接收中断（本诊断靠轮询）→ 关自动流控并置 OUT1/OUT2 → 打开 LOOP。
+     * 修改 LCR 时先把 DLAB 位清掉再置 LOOP，写完轮询结束会按原值恢复 DLAB，
+     * 防止分频寄存器窗口被误打开影响波特率配置。
+     */
     writeb(ier_orig & (uint64_t) ~(UART_IER_RXIE | 0x0Eu), ier_addr);
     writeb((mcr_orig & (uint64_t)~UART_MCR_AFCE) | UART_MCR_OUTS, mcr_addr);
     writeb((lcr_orig & (uint64_t)~UART_LCR_DLAB) | UART_LCR_LOOP, lcr_addr);
-    (void)readb(dat_addr); /* 丢掉 LOOP 打开瞬间可能残留的字节 */
+    (void)readb(dat_addr); /* 丢掉 LOOP 打开瞬间可能残留的字节。 */
 
     if (uart_loopback_once(dat_addr, lsr_addr, UART_LOOP_PAT0, &got) != 0)
     {
@@ -109,7 +143,7 @@ static int uart_loop_diag(const diag_uart_comm_conf_t *uc)
         ret = ERR_UART_LOOPBACK;
     }
 
-    /* 无论判定结果如何都按原值恢复，包括 DLAB 位 */
+    /* 无论判定结果如何都按原值恢复，包括 DLAB 位，避免改变业务串口配置。 */
     writeb(lcr_orig, lcr_addr);
     writeb(mcr_orig, mcr_addr);
     writeb(ier_orig, ier_addr);
@@ -117,6 +151,11 @@ static int uart_loop_diag(const diag_uart_comm_conf_t *uc)
     return ret;
 }
 
+/*
+ * 运行期流量监控：只读 LSR，检查是否出现溢出（OE）、校验（PE）或帧错误（FE）。
+ * 不写任何寄存器、不清除硬件状态位，因此可以与业务收发并发执行；
+ * 发现错误时累计到 s_uart_lsr_err 并返回 ERR_UART_TRAFFIC。
+ */
 static int uart_traffic_watch(const diag_uart_comm_conf_t *uc)
 {
     uint64_t lsr_addr = diag_reg_addr("uart", uc->ch, "LSR", NULL, NULL);
@@ -126,6 +165,7 @@ static int uart_traffic_watch(const diag_uart_comm_conf_t *uc)
     {
         return 0; /* 无 LSR 表项：该项对该芯片不建（缺失≠错误） */
     }
+    /* 读取并保留错误位；错误位是粘滞的，业务自行处理前会持续可见。 */
     lsr = readb(lsr_addr);
     s_uart_lsr_err |= (uint32_t)(lsr & UART_LSR_ERR);
     if ((lsr & UART_LSR_ERR) != 0)
@@ -136,6 +176,10 @@ static int uart_traffic_watch(const diag_uart_comm_conf_t *uc)
     return 0;
 }
 
+/*
+ * 前提检查：移植层有延时能力（环回超时与轮询需要），且板级至少配置了一个
+ * 非 NONE 模式的串口通道（内部环回或只读流量监控）。没有可用通道则本项不建片。
+ */
 int diag_feat_uart_ready(void)
 {
     const diag_board_conf_t *board = diag_board();
@@ -159,6 +203,13 @@ int diag_feat_uart_ready(void)
     return 0;
 }
 
+/*
+ * 执行入口：按板级配置遍历所有串口通道。
+ *   - INTERNAL_LB：只在 BOOT 阶段执行内部环回，运行阶段跳过；
+ *   - TRAFFIC_WATCH：任意阶段都只读 LSR 做流量监控；
+ *   - NONE：未配置的通道直接跳过。
+ * 遇到第一个通道错误立即返回对应错误码，其余通道不再检查；无错误返回 0。
+ */
 int diag_feat_uart_exec(uint64_t arg, diag_phase_t phase)
 {
     const diag_board_conf_t *board = diag_board();
@@ -178,7 +229,7 @@ int diag_feat_uart_exec(uint64_t arg, diag_phase_t phase)
         {
             continue;
         }
-        /* RUN 阶段只做只读的流量监控；环回是上电动作，绝不进运行序列 */
+        /* 按通道模式与当前阶段选择动作：环回是上电动作，流量监控始终只读。 */
         r = (uc->mode == DIAG_UART_INTERNAL_LB) ? ((phase == DIAG_PHASE_BOOT) ? uart_loop_diag(uc) : 0)
                                                 : uart_traffic_watch(uc);
         if (r != 0)
@@ -189,7 +240,7 @@ int diag_feat_uart_exec(uint64_t arg, diag_phase_t phase)
     return 0;
 }
 
-/* 供主机自检核对：RUN 阶段累计到的线路错误位 */
+/* 供主机自检核对：运行阶段累计到的线路错误位。 */
 uint32_t diag_feat_uart_lsr_errors(void)
 {
     return s_uart_lsr_err;

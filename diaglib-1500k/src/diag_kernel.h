@@ -33,10 +33,13 @@ int diag_item_inst(uint64_t arg, diag_phase_t phase);
 /* 通用寄存器诊断（r0~r31 回环 + 浮点通道搬运） */
 int diag_item_gen_reg(uint64_t arg, diag_phase_t phase);
 
-/* 芯片配置寄存器漂移比对（只读，比对基线） */
+/* 芯片配置寄存器漂移比对（只读，比对基准） */
 int diag_item_conf_reg(uint64_t arg, diag_phase_t phase);
 
-/* 芯片配置寄存器基线采集（纯读，把实测值写回表内 defaultv）：仅上电阶段执行一次 */
+/*
+ * 芯片配置寄存器基准采集（纯读，把实测值写回表内 defaultv）：仅上电阶段执行一次。
+ * 必须在其他诊断访问配置寄存器之前运行，后续运行期只拿这份基准与实时值比较。
+ */
 int diag_item_conf_reg_baseline(uint64_t arg, diag_phase_t phase);
 
 #endif /* __DIAG_KERNEL_H__ */

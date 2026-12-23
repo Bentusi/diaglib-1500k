@@ -49,7 +49,7 @@ typedef struct
     uint8_t     boot_only;/* 1=含外设写或一次性动作，仅上电阶段执行 */
     uint8_t     in_run;   /* 1=参与运行期时间片序列 */
     uint8_t     in_boot;  /* 1=参与上电全诊断（板级 boot_write=0 的业务占用组为 0） */
-    uint32_t    est_us;   /* 标称单片耗时，用于时间片排布与超时预检 */
+    uint32_t    est_us;   /* 预计单片耗时，用于时间片排布与超时预检 */
 } diag_item_info_t;
 
 /* 运行期进度快照 */
@@ -57,7 +57,7 @@ typedef struct
 {
     uint8_t  inited;         /* 是否已 diag_init */
     uint8_t  round_done;     /* 最近一次 diag_run_step 是否刚好收尾一整轮 */
-    uint16_t slice_pos;      /* 运行序列游标（本轮已执行的时间片个数） */
+    uint16_t slice_pos;      /* 运行序列当前位置（本轮已执行的时间片个数） */
     uint16_t slice_total;    /* 运行序列长度 = 本轮时间片总数 */
     uint32_t rounds;         /* 已完成轮数 */
     uint32_t errors;         /* 累计错误次数 */
@@ -67,7 +67,7 @@ typedef struct
     uint64_t max_span_us;    /* 运行窗口历史最大占用，用于核对不超过 window_us */
     uint64_t overrun;        /* 运行窗口超出时间窗的次数（应恒为 0） */
     uint64_t boot_span_us;   /* 上电全诊断总耗时，与运行窗口分开计账 */
-    uint32_t est_total_us;   /* 本轮时间片标称耗时合计（初值），上板后可对照 max_span_us 校准 */
+    uint32_t est_total_us;   /* 本轮时间片预计耗时合计（初值），上板后可对照 max_span_us 校准 */
 } diag_run_stat_t;
 
 /* 单个诊断项的累计结果 */
@@ -95,7 +95,7 @@ diag_phase_t diag_phase(void);
 
 /*
  * 一次性执行全部上电诊断项：通用寄存器、全部指令类、配置寄存器、
- * 全部外设寄存器的初值/读写/只读诊断、RAM 全区扫描、常量区基线 CRC。
+ * 全部外设寄存器的初值/读写/只读诊断、RAM 全区扫描、常量区基准 CRC。
  * 内部按项轮转，遇错时按 stop_on_error 决定是否继续。
  * 返回 0 表示全部通过，非 0 为第一个（或最后一个，取决于 stop_on_error）错误码。
  * 注意：本函数耗时以百 ms 计，只允许在业务启动前调用。
@@ -132,7 +132,7 @@ const char *diag_version(void);
 
 /* ---- 只读约束的可观测性 ---- */
 
-/* 运行阶段被写门禁拦截的外设写次数。期望恒为 0；非 0 说明寄存器表把运行期不该写的
+/* 运行阶段被写保护拦截的外设写次数。期望恒为 0；非 0 说明寄存器表把运行期不该写的
    项标成了写类型，属于库的使用/配置错误，必须修表而不是忽略。 */
 uint64_t diag_write_blocked_count(void);
 

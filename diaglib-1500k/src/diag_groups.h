@@ -10,22 +10,29 @@
 
 #include "peripheral_reg.h"
 
-/* 常规组：无别名视图 */
+/* 常规组：无模式切换视图 */
 #define GRP(nm, ch_max, fn, tbl, size)                                                                                   \
     {                                                                                                                    \
         nm, (ch_max), (fn), (tbl), (size), NULL, 0, 0, 0                                                                 \
     }
 
-/* 别名视图组：与 alt_of 同基址，靠 mode_off 寄存器的 mode_mask 位切到本组视图。
+/* 模式切换视图组：与 alt_of 同基址，靠 mode_off 寄存器的 mode_mask 位切到本组视图。
    CAN 的扩展模式、UART 的分频寄存器（DLAB）都属于这一类——同一段偏移在两种模式下
    指向完全不同的寄存器，诊断前必须先把模式切过去、切回来。
-   注意：基线快照按普通偏移直读、不切模式，所以别名视图的表不要标 CYCLE_READ。 */
+   注意：基准快照按普通偏移直读、不切模式，所以模式切换视图的表不要标 CYCLE_READ。 */
 #define GRP_ALT(nm, ch_max, fn, tbl, size, src, moff, mmask, mval)                                                       \
     {                                                                                                                    \
         nm, (ch_max), (fn), (tbl), (size), src, (moff), (mmask), (mval)                                                  \
     }
 
-/* ERR_TYPE_* 判定结果 -> 该外设的错误码（初值类 / 读写类） */
+/*
+ * 把通用寄存器诊断引擎返回的 ERR_TYPE_* 位组合翻译成具体外设的错误码。
+ * ret 是 peripheral_diag() 的位图结果（可能同时置多个位），判定优先级为：
+ *   初值不符 -> err_init；读写模板/只读位不符 -> err_wr；运行期基准漂移 -> err_wr；
+ *   表宽度定义错误 -> ERR_BIT_WIDTH；全部正常 -> 0。
+ * 之所以在外设文件里再包一层映射，而不是让引擎直接知道外设名，是为了让引擎与
+ * 具体外设解耦：换芯片只换 src/periph/ 下的文件和这里的 extern 声明。
+ */
 int diag_map_reg_err(int ret, int err_init, int err_wr);
 
 /* ---- 各外设文件导出的寄存器组 ---- */
