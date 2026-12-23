@@ -48,8 +48,8 @@ static diag_irq_flags_t diag_crit_enter_impl(void)
     if ((crmd & CSR_CRMD_IE) != 0)
     {
         csr_writeq(crmd & ~CSR_CRMD_IE, LOONGARCH_CSR_CRMD);
-        /* 关中断后需同步流水线，保证后续访存不被重排到关中断之前 */
-        __asm__ __volatile__("bar 0x10" ::: "memory");
+        /* 关中断后执行全数据屏障，保证后续访存不被重排到关中断之前 */
+        __asm__ __volatile__("dbar 0" ::: "memory");
     }
     return (diag_irq_flags_t)crmd;
 }

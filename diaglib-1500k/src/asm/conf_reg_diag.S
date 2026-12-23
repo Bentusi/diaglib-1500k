@@ -26,7 +26,7 @@
 #include "regdef.h"
 
 #define	PRINTSTR(x) \
- 	.section .rodata;98: .asciz x; .text; la a0, 98b; bl stringserial;
+	.section .rodata;98: .asciz x; .text; la.local a0, 98b; bl stringserial;
 
 #define REG_NAME_OFF        (0)
 #define REG_DEFAULTV_OFF    (64)
@@ -45,7 +45,7 @@ __conf_reg_diag:
 
     li.d t8, 0 //默认返回值0
     move t7, ra //备份ra
-    la t0, ls2k1500_conf_reg;
+    la.local t0, ls2k1500_conf_reg;
     li.w t4, 0;
     li.w t5, 44;
     # 循环变量 t4 从 0 到 43（共 44 项），t0 指向当前表项首地址。
@@ -99,7 +99,7 @@ LEAF(__update_conf_reg)
 .global __update_conf_reg;
 __update_conf_reg:
     move t7, ra //备份ra
-    la t0, ls2k1500_conf_reg;
+    la.local t0, ls2k1500_conf_reg;
     li.w t4, 0;
     li.w t5, 44;
     # __update_conf_reg 的循环：对 need_diag=1 的寄存器读一次当前值，

@@ -44,7 +44,7 @@ test_fvar:
 // 公共子程序：清空 test_var 中存放存储测试结果的区域，
 // 调用者通过 t8 保存返回地址（这是本文件内部约定，不遵循常规 ra 调用约定）。
 clear_test_var_st:
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t2, 0x0;
     st.d t2, t0, 0x10;
     st.d t2, t0, 0x18;
@@ -68,7 +68,7 @@ __inst_arithmetic:
     li.w t3, 0xffffffff;
     add.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：add.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -80,7 +80,7 @@ __inst_arithmetic:
     li.d t3, 0xffffffffffffffff;
     add.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sub.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -92,7 +92,7 @@ __inst_arithmetic:
     li.w t3, 0x55555555;
     sub.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sub.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -104,7 +104,7 @@ __inst_arithmetic:
     li.d t3, 0x5555555555555555;
     sub.d t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：addi.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -115,7 +115,7 @@ __inst_arithmetic:
     li.w t3, 0x555555ff;
     addi.w t2, t0, 0xaa;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：addi.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -126,7 +126,7 @@ __inst_arithmetic:
     li.d t3, 0x5555555555555aff;
     addi.d t2, t0, 0x5aa;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：addu16i.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -137,7 +137,7 @@ __inst_arithmetic:
     li.d t3, 0x555555555aff5555;
     addu16i.d t2, t0, 0x5aa;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：alsl.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -149,7 +149,7 @@ __inst_arithmetic:
     li.w t3, 0x55555aa5;
     alsl.w t2, t0, t1, 3;   //指令与手册描述不符，sa = 3，不是sa+1=3
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：alsl.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -161,7 +161,7 @@ __inst_arithmetic:
     li.d t3, 0x5555555555555aa5;
     alsl.d t2, t0, t1, 3;   //指令与手册描述不符，sa = 3，不是sa+1=3
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：alsl.wu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -173,7 +173,7 @@ __inst_arithmetic:
     li.w t3, 0x55555aa5;
     alsl.wu t2, t0, t1, 3;   //指令与手册描述不符，sa = 3，不是sa+1=3
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：lu12i.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -183,7 +183,7 @@ __inst_arithmetic:
     li.w t3, 0x55555000;
     lu12i.w t2, 0x55555;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：lu32i.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -194,7 +194,7 @@ __inst_arithmetic:
     li.d t3, 0x55555aaaaaaaa;
     lu32i.d t2, 0x55555;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：lu52i.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -205,7 +205,7 @@ __inst_arithmetic:
     li.d t3, 0x555aaaaaaaaaaaaa;
     lu52i.d t2, t1, 0x555;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：slt —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -217,13 +217,13 @@ __inst_arithmetic:
     li.w t3, 1;
     slt t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
     li.w t3, 0;
     slt t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sltu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -235,13 +235,13 @@ __inst_arithmetic:
     li.w t3, 1;
     sltu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
     li.w t3, 0;
     sltu t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：slti —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -252,7 +252,7 @@ __inst_arithmetic:
     li.w t3, 1;
     slti t2, t0, 0x555;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sltui —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -263,7 +263,7 @@ __inst_arithmetic:
     li.w t3, 0;
     sltui t2, t0, 0x555;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：pcaddi —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -274,7 +274,7 @@ __inst_arithmetic:
     addi.d t3, t3, 8
 	pcaddi t2, 0x5aaaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：pcaddu12i —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -285,7 +285,7 @@ __inst_arithmetic:
     addi.d t3, t3, 8
 	pcaddu12i t2, 0x5aaaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：pcaddu18i —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -296,7 +296,7 @@ __inst_arithmetic:
     addi.d t3, t3, 8
 	pcaddu18i t2, 0x5aaaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：pcalau12i —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -307,7 +307,7 @@ __inst_arithmetic:
     addi.d t3, t3, 8
 	pcaddu18i t2, 0x5aaaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：and —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -319,7 +319,7 @@ __inst_arithmetic:
 	li.d t3, 0x0;
 	and t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：or —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -331,7 +331,7 @@ __inst_arithmetic:
 	li.d t3, 0xffffffffffffffff;
 	or t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：nor —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -343,7 +343,7 @@ __inst_arithmetic:
 	li.d t3, 0x0;
 	nor t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // 组合位运算测试：连续执行 and/or/xor，检查多条位运算串联后的结果，
@@ -356,7 +356,7 @@ __inst_arithmetic:
     nor t2, t2, t2;
 	li.d t3, 0xaaaaaaaaaaaaaaaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：xor —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -368,7 +368,7 @@ __inst_arithmetic:
 	li.d t3, 0xffffffffffffffff;
 	xor t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：andn —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -380,7 +380,7 @@ __inst_arithmetic:
 	li.d t3, 0x5555555555555555;
 	andn t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：orn —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -392,7 +392,7 @@ __inst_arithmetic:
 	li.d t3, 0xffffffffffffffff;
 	orn t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：andi —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -403,7 +403,7 @@ __inst_arithmetic:
 	li.d t3, 0x0;
 	andi t2, t0, 0xaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ori —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -414,7 +414,7 @@ __inst_arithmetic:
 	li.d t3, 0x55555555555555ff;
 	ori t2, t0, 0xaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：xori —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -425,7 +425,7 @@ __inst_arithmetic:
 	li.d t3, 0x55555555555555ff;
 	xori t2, t0, 0xaa;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：nop —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -443,7 +443,7 @@ __inst_arithmetic:
 	li.w t3, 0x71C71C72;
 	mul.w t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulh.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -455,7 +455,7 @@ __inst_arithmetic:
 	li.d t3, 0xffffffffe38e38e3;
 	mulh.w t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulh.wu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -467,7 +467,7 @@ __inst_arithmetic:
 	li.w t3, 0x38e38e38;
 	mulh.wu t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mul.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -479,7 +479,7 @@ __inst_arithmetic:
 	li.d t3, 0x1c71c71c71c71c72;
 	mul.d t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulh.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -491,7 +491,7 @@ __inst_arithmetic:
 	li.d t3, 0xe38e38e38e38e38e;
 	mulh.d t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulh.du —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -503,7 +503,7 @@ __inst_arithmetic:
 	li.d t3, 0x38e38e38e38e38e3;
 	mulh.du t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulw.d.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -515,7 +515,7 @@ __inst_arithmetic:
 	li.d t3, 0xe38e38e371c71c72;
 	mulw.d.w t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mulw.d.wu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -527,7 +527,7 @@ __inst_arithmetic:
 	li.d t3, 0x38E38E3871C71C72;
 	mulw.d.wu t2, t0, t1;
 1:
-	la a0, 1b;
+	la.local a0, 1b;
 	bne t2, t3, erro_exit;
 
 // R3.1 指令测试：div.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -539,7 +539,7 @@ __inst_arithmetic:
     li.d t3, 0x2;
     div.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mod.w —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -551,7 +551,7 @@ __inst_arithmetic:
     li.w t3, 0xf;
     mod.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：div.wu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -563,7 +563,7 @@ __inst_arithmetic:
     li.w t3, 0x2;
     div.wu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mod.wu —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -575,7 +575,7 @@ __inst_arithmetic:
     li.w t3, 0x5;
     mod.wu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：div.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -587,7 +587,7 @@ __inst_arithmetic:
     li.d t3, 0x2;
     div.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mod.d —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -599,7 +599,7 @@ __inst_arithmetic:
     li.d t3, 0xf;
     mod.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：div.du —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -611,7 +611,7 @@ __inst_arithmetic:
     li.d t3, 0x2;
     div.du t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：mod.du —— 属于“整数加、减、乘、除、取模、比较及取位等运算”这一类。
@@ -623,7 +623,7 @@ __inst_arithmetic:
     li.d t3, 0x5;
     mod.du t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 算术运算类全部用例通过，继续执行下一个入口（移位类）。
@@ -646,7 +646,7 @@ __inst_shift:
     li.w t3, 0x555500;
     sll.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srl.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -658,7 +658,7 @@ __inst_shift:
     li.w t3, 0x555500;
     srl.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sra.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -670,7 +670,7 @@ __inst_shift:
     li.w t3, 0xffaaaa00;
     sra.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：rotr.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -682,7 +682,7 @@ __inst_shift:
     li.w t3, 0xa5a5a5a5;
     rotr.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：slli.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -693,7 +693,7 @@ __inst_shift:
     li.w t3, 0x555500;
     slli.w t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srli.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -704,7 +704,7 @@ __inst_shift:
     li.w t3, 0x555500;
     srli.w t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srai.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -715,7 +715,7 @@ __inst_shift:
     li.w t3, 0xffaaaa00;
     srai.w t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：rotri.w —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -726,7 +726,7 @@ __inst_shift:
     li.w t3, 0xa5a5a5a5;
     rotri.w t2, t0, 4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sll.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -738,7 +738,7 @@ __inst_shift:
     li.d t3, 0x555500;
     sll.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srl.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -750,7 +750,7 @@ __inst_shift:
     li.d t3, 0x555500;
     srl.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sra.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -762,7 +762,7 @@ __inst_shift:
     li.d t3, 0xaaaa00;
     sra.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：rotr.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -774,7 +774,7 @@ __inst_shift:
     li.d t3, 0xa000000005a5a5a5;
     rotr.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：slli.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -785,7 +785,7 @@ __inst_shift:
     li.d t3, 0x555500;
     slli.d t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srli.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -796,7 +796,7 @@ __inst_shift:
     li.d t3, 0x555500;
     srli.d t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：srai.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -807,7 +807,7 @@ __inst_shift:
     li.d t3, 0xffaaaaaaaaaaaa00;
     srai.d t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：rotri.d —— 属于“逻辑移位、算术移位和循环移位，检查移位位数与高位处理”这一类。
@@ -818,7 +818,7 @@ __inst_shift:
     li.d t3, 0xa000000005a5a5a5;
     rotri.d t2, t0, 4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 移位与循环移位类全部用例通过。
@@ -839,7 +839,7 @@ __inst_bitwise:
     li.w t3, 0x55;
     ext.w.b t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ext.w.h —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -850,7 +850,7 @@ __inst_bitwise:
     li.w t3, 0x5555;
     ext.w.h t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：clo.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -861,7 +861,7 @@ __inst_bitwise:
     li.w t3, 0x5;
     clo.w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：clz.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -872,7 +872,7 @@ __inst_bitwise:
     li.w t3, 0x5;
     clz.w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：cto.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -883,7 +883,7 @@ __inst_bitwise:
     li.w t3, 0x5;
     cto.w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ctz.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -894,7 +894,7 @@ __inst_bitwise:
     li.w t3, 0x5;
     ctz.w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：clo.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -905,7 +905,7 @@ __inst_bitwise:
     li.d t3, 0x5;
     clo.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：clz.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -916,7 +916,7 @@ __inst_bitwise:
     li.d t3, 0x5;
     clz.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：cto.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -927,7 +927,7 @@ __inst_bitwise:
     li.d t3, 0x5;
     cto.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ctz.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -938,7 +938,7 @@ __inst_bitwise:
     li.d t3, 0x5;
     ctz.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bytepick.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -950,7 +950,7 @@ __inst_bitwise:
     li.w t3, 0x5678abcd;
     bytepick.w t2, t0, t1, 2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bytepick.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -962,7 +962,7 @@ __inst_bitwise:
     li.d t3, 0x567890abcdef1234;
     bytepick.d t2, t0, t1, 2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revb.2h —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -973,7 +973,7 @@ __inst_bitwise:
     li.w t3, 0x34127856;
     revb.2h t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revb.4h —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -984,7 +984,7 @@ __inst_bitwise:
     li.d t3, 0x34127856ab90efcd;
     revb.4h t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revb.2w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -995,7 +995,7 @@ __inst_bitwise:
     li.d t3, 0x78563412efcdab90;
     revb.2w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revb.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1006,7 +1006,7 @@ __inst_bitwise:
     li.d t3, 0xefcdab9078563412;
     revb.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revh.2w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1017,7 +1017,7 @@ __inst_bitwise:
     li.d t3, 0x56781234cdef90ab;
     revh.2w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：revh.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1028,7 +1028,7 @@ __inst_bitwise:
     li.d t3, 0xcdef90ab56781234;
     revh.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bitrev.4b —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1039,7 +1039,7 @@ __inst_bitwise:
     li.w t3, 0x482c6a1e;
     bitrev.4b t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bitrev.8b —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1050,7 +1050,7 @@ __inst_bitwise:
     li.d t3, 0x482c6a1e482c6a1e;
     bitrev.8b t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bitrev.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1061,7 +1061,7 @@ __inst_bitwise:
     li.w t3, 0x1e6a2c48;
     bitrev.w t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bitrev.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1072,7 +1072,7 @@ __inst_bitwise:
     li.d t3, 0x1e6a2c481e6a2c48;
     bitrev.d t2, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bstrins.w —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1084,7 +1084,7 @@ __inst_bitwise:
     li.w t3, 0x12905678;
     bstrins.w t2, t0, 23, 16;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bstrins.d —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1096,7 +1096,7 @@ __inst_bitwise:
     li.d t3, 0x1234567890efcdef;
     bstrins.d t2, t0, 23, 16;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：maskeqz —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1108,7 +1108,7 @@ __inst_bitwise:
     li.d t3, 0x1234567890abcdef;
     maskeqz t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：masknez —— 属于“按位与、或、异或、取反、位插入/提取、位计数和字节反转”这一类。
@@ -1120,7 +1120,7 @@ __inst_bitwise:
     li.d t3, 0x0;
     masknez t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 位操作类全部用例通过。
@@ -1225,7 +1225,7 @@ bl:
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
 jirl:
     addi.d ra, t7, 0;   // 从t7寄存器恢复ra寄存器的值
-    la t0, success_exit;
+    la.local t0, success_exit;
     jirl zero, t0, 0;
 
 
@@ -1241,265 +1241,265 @@ __inst_normal_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 ld.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x56;
     ld.b t2, t0, 1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.h —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x1234;
     ld.h t2, t0, 2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.w —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x9abcdef0;
     ld.w t2, t0, 4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t3, 0x9abcdef012345678;
     ld.d t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.bu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.bu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x56;
     ld.bu t2, t0, 1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.hu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.hu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x1234;
     ld.hu t2, t0, 2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ld.wu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ld.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t3, 0x9abcdef0;
     ld.wu t2, t0, 4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：st.b —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 st.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t2, 0x12;
     st.b t2, t0, 0x10;
 	ld.b t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：st.h —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 st.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t2, 0x1234;
     st.h t2, t0, 0x10;
 	ld.h t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：st.w —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 st.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t2, 0x12345678;
     st.w t2, t0, 0x10;
 	ld.w t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：st.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 st.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t2, 0x123456789abcdef0;
     st.d t2, t0, 0x10;
 	ld.d t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.b —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 1;
     li.w t3, 0x56;
     ldx.b t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.h —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 2;
     li.w t3, 0x1234;
     ldx.h t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.w —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 4;
     li.w t3, 0x9abcdef0;
     ldx.w t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 8;
     li.d t3, 0x9abcdef012345678;
     ldx.d t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.bu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.bu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 1;
     li.w t3, 0x56;
     ldx.bu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.hu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.hu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 2;
     li.w t3, 0x1234;
     ldx.hu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldx.wu —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldx.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 4;
     li.d t3, 0x9abcdef0;
     ldx.wu t2, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stx.b —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stx.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 0x10;
     li.w t2, 0x12;
     stx.b t2, t0, t1;
 	ldx.b t3, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stx.h —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stx.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 0x10;
     li.w t2, 0x1234;
     stx.h t2, t0, t1;
 	ldx.h t3, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stx.w —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stx.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 0x10;
     li.w t2, 0x12345678;
     stx.w t2, t0, t1;
 	ldx.w t3, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stx.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stx.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
 	li.w t1, 0x10;
     li.d t2, 0x123456789abcdef0;
     stx.d t2, t0, t1;
 	ldx.d t3, t0, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 //clear test_var st
-    la t8, 1f;
+    la.local t8, 1f;
 1:
     b clear_test_var_st;
 
@@ -1507,22 +1507,22 @@ __inst_normal_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 ldptr.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t3, 0x9abcdef0;
 	ldptr.w t2, t0, 4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldptr.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldptr.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t3, 0x9abcdef012345678;
 	ldptr.d t2, t0, 8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：preld —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
@@ -1544,24 +1544,24 @@ __inst_normal_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 stptr.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.w t2, 0x12345678;
     stptr.w t2, t0, 0x10;
 	ldptr.w t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stptr.d —— 属于“普通及寄存器偏移的 8/16/32/64 位读写，检查符号扩展和零扩展”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stptr.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la	t0, test_var;
+	la.local	t0, test_var;
     li.d t2, 0x123456789abcdef0;
     stptr.d t2, t0, 0x10;
 	ldptr.d t3, t0, 0x10;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 普通访存与指针访存类全部用例通过。
@@ -1580,108 +1580,108 @@ __inst_bounds_check_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 ldgt.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 1;
     addi.d t4, t0, 0;
     li.w t3, 0x56;
     ldgt.b t2, t1, t4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldgt.h —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldgt.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 2;
     addi.d t4, t0, 0;
     li.w t3, 0x1234;
     ldgt.h t2, t1, t4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldgt.w —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldgt.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 4;
     addi.d t4, t0, 0;
     li.w t3, 0x9abcdef0;
     ldgt.w t2, t1, t4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldgt.d —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldgt.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 8;
     addi.d t4, t0, 0;
     li.d t3, 0x9abcdef012345678;
     ldgt.d t2, t1, t4;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldle.b —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldle.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 1;
     addi.d t4, t0, 0;
     li.w t3, 0x78;
     ldle.b t2, t4, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldle.h —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldle.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 2;
     addi.d t4, t0, 0;
     li.w t3, 0x5678;
     ldle.h t2, t4, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldle.w —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldle.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 4;
     addi.d t4, t0, 0;
     li.w t3, 0x12345678;
     ldle.w t2, t4, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ldle.d —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ldle.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 8;
     addi.d t4, t0, 0;
     li.d t3, 0x9abcdef012345678;
     ldle.d t2, t4, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 //clear test_var st
-    la t8, 1f;
+    la.local t8, 1f;
 1:
     b clear_test_var_st;
 
@@ -1689,60 +1689,60 @@ __inst_bounds_check_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 stgt.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x11;
     addi.d t4, t0, 0x10;
     li.d t3, 0x78;
     stgt.b t3, t1, t4;
     ld.b t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stgt.h —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stgt.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x12;
     addi.d t4, t0, 0x10;
     li.d t3, 0x5678;
     stgt.h t3, t1, t4;
     ld.h t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stgt.w —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stgt.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x14;
     addi.d t4, t0, 0x10;
     li.d t3, 0x12345678;
     stgt.w t3, t1, t4;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stgt.d —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stgt.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x18;
     addi.d t4, t0, 0x10;
     li.d t3, 0x123456789abcdef0;
     stgt.d t3, t1, t4;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 //clear test_var st
-    la t8, 1f;
+    la.local t8, 1f;
 1:
     b clear_test_var_st;
 
@@ -1750,56 +1750,56 @@ __inst_bounds_check_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 stle.b 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x11;
     addi.d t4, t0, 0x10;
     li.d t3, 0x78;
     stle.b t3, t4, t1;
     ld.b t2, t4, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stle.h —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stle.h 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x12;
     addi.d t4, t0, 0x10;
     li.d t3, 0x5678;
     stle.h t3, t4, t1;
     ld.h t2, t4, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stle.w —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stle.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x14;
     addi.d t4, t0, 0x10;
     li.d t3, 0x12345678;
     stle.w t3, t4, t1;
     ld.w t2, t4, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：stle.d —— 属于“带边界比较的读写指令（ldgt/ldle/stgt/stle），检查地址比较条件”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 stle.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x18;
     addi.d t4, t0, 0x10;
     li.d t3, 0x123456789abcdef0;
     stle.d t3, t4, t1;
     ld.d t2, t4, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 边界检查访存类全部用例通过。
@@ -1813,7 +1813,7 @@ __inst_bounds_check_mem_access:
  */
 .global __inst_atomic_mem_access;
 __inst_atomic_mem_access:
-    la t8, 1f;
+    la.local t8, 1f;
 1:
     b clear_test_var_st;
 
@@ -1821,283 +1821,283 @@ __inst_atomic_mem_access:
 // 做法：按下方立即数准备操作数，执行真实的 amswap.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x12345678;
     amswap.w t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amswap.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amswap.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x123456789abcdef0;
     amswap.d t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amswap_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amswap_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x12345678;
     amswap_db.w t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amswap_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amswap_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x123456789abcdef0;
     amswap_db.d t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amadd.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amadd.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 1;
     amadd.w t2, t3, t1;
     add.w t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amadd.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amadd.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 1;
     amadd.d t2, t3, t1;
     add.d t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amadd_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amadd_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 1;
     amadd_db.w t2, t3, t1;
     add.w t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amadd_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amadd_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 1;
     amadd_db.d t2, t3, t1;
     add.d t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amand.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amand.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amand.w t2, t3, t1;
     and t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amand.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amand.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amand.d t2, t3, t1;
     and t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amand_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amand_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amand_db.w t2, t3, t1;
     and t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amand_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amand_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amand_db.d t2, t3, t1;
     and t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amor.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amor.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amor.w t2, t3, t1;
     or t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amor.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amor.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amor.d t2, t3, t1;
     or t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amor_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amor_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amor_db.w t2, t3, t1;
     or t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amor_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amor_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amor_db.d t2, t3, t1;
     or t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amxor.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amxor.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amxor.w t2, t3, t1;
     xor t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amxor.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amxor.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amxor.d t2, t3, t1;
     xor t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amxor_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amxor_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t3, 0x55555555;
     amxor_db.w t2, t3, t1;
     xor t3, t2, t3;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：amxor_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 amxor_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t3, 0x5555555555555555;
     amxor_db.d t2, t3, t1;
     xor t3, t2, t3;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2105,14 +2105,14 @@ __inst_atomic_mem_access:
     ammax.w t2, t3, t1;
     ld.w t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2120,14 +2120,14 @@ __inst_atomic_mem_access:
     ammax.d t2, t3, t1;
     ld.d t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2135,14 +2135,14 @@ __inst_atomic_mem_access:
     ammax_db.w t2, t3, t1;
     ld.w t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2150,14 +2150,14 @@ __inst_atomic_mem_access:
     ammax_db.d t2, t3, t1;
     ld.d t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2165,14 +2165,14 @@ __inst_atomic_mem_access:
     ammin.w t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2180,14 +2180,14 @@ __inst_atomic_mem_access:
     ammin.d t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin_db.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin_db.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2195,14 +2195,14 @@ __inst_atomic_mem_access:
     ammin_db.w t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin_db.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin_db.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2210,14 +2210,14 @@ __inst_atomic_mem_access:
     ammin_db.d t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax.wu —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2225,14 +2225,14 @@ __inst_atomic_mem_access:
     ammax.wu t2, t3, t1;
     ld.w t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax.du —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax.du 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2240,14 +2240,14 @@ __inst_atomic_mem_access:
     ammax.du t2, t3, t1;
     ld.d t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax_db.wu —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax_db.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2255,14 +2255,14 @@ __inst_atomic_mem_access:
     ammax_db.wu t2, t3, t1;
     ld.w t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammax_db.du —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammax_db.du 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2270,14 +2270,14 @@ __inst_atomic_mem_access:
     ammax_db.du t2, t3, t1;
     ld.d t3, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin.wu —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2285,14 +2285,14 @@ __inst_atomic_mem_access:
     ammin.wu t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin.du —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin.du 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2300,14 +2300,14 @@ __inst_atomic_mem_access:
     ammin.du t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin_db.wu —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin_db.wu 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x5a5a5a5a;
     li.w t3, 0x55555555;
@@ -2315,14 +2315,14 @@ __inst_atomic_mem_access:
     ammin_db.wu t2, t3, t1;
     ld.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ammin_db.du —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ammin_db.du 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0x5a5a5a5a5a5a5a5a;
     li.d t3, 0x5555555555555555;
@@ -2330,55 +2330,55 @@ __inst_atomic_mem_access:
     ammin_db.du t2, t3, t1;
     ld.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ll.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ll.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     ll.w t2, t0, 0;
     li.w t3, 0x12345678;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ll.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 ll.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     ll.d t2, t0, 0;
     li.d t3, 0x9abcdef012345678;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sc.w —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 sc.w 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.w t2, 0x55555555;
     li.w t3, 1;
     sc.w t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：sc.d —— 属于“原子内存操作（交换、加、按位修改、比较交换、独占加载/条件存储）”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 sc.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-    la t0, test_var;
+    la.local t0, test_var;
     addi.d t1, t0, 0x10;
     li.d t2, 0xaaaaaaaaaaaaaaaa;
     li.d t3, 1;
     sc.d t2, t1, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 原子访存类全部用例通过。
@@ -2402,7 +2402,7 @@ __inst_crc_check:
 	li.w t3, 0xad75bc10;
 	crc.w.b.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crc.w.h.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2414,7 +2414,7 @@ __inst_crc_check:
 	li.w t3, 0x2d7d97b4;
 	crc.w.h.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crc.w.w.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2426,7 +2426,7 @@ __inst_crc_check:
 	li.w t3, 0xf1df9674;
 	crc.w.w.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crc.w.d.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2438,7 +2438,7 @@ __inst_crc_check:
 	li.w t3, 0x5ff0b01d;
 	crc.w.d.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crcc.w.b.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2450,7 +2450,7 @@ __inst_crc_check:
 	li.w t3, 0xa368f0c;
 	crcc.w.b.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crcc.w.h.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2462,7 +2462,7 @@ __inst_crc_check:
 	li.w t3, 0xaa68fcf7;
 	crcc.w.h.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crcc.w.w.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2474,7 +2474,7 @@ __inst_crc_check:
 	li.w t3, 0x2a2ff44;
 	crcc.w.w.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：crcc.w.d.w —— 属于“CRC 循环冗余校验指令，检查数据宽度、初值和结果更新”这一类。
@@ -2486,7 +2486,7 @@ __inst_crc_check:
 	li.w t3, 0xf9c34a6a;
 	crcc.w.d.w t2, t1, t0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // CRC 校验指令类全部用例通过。
@@ -2515,7 +2515,7 @@ __inst_misc:
 
 	rdtimel.w t3, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t0, t1, erro_exit;
     beq t2, t3, erro_exit;
 
@@ -2526,7 +2526,7 @@ __inst_misc:
 	rdtimeh.w t2, t0;
 	rdtimeh.w t3, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t0, t1, erro_exit;
 
 // R3.1 指令测试：rdtime.d —— 属于“计时器读取与处理器配置信息读取，检查读回语义”这一类。
@@ -2543,7 +2543,7 @@ __inst_misc:
 
 	rdtime.d t3, t1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t0, t1, erro_exit;
     beq t2, t3, erro_exit;
 
@@ -2582,7 +2582,7 @@ __inst_float_arithmetic:
     fadd.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fadd.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2598,7 +2598,7 @@ __inst_float_arithmetic:
     fadd.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fsub.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2614,7 +2614,7 @@ __inst_float_arithmetic:
     fsub.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fsub.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2630,7 +2630,7 @@ __inst_float_arithmetic:
     fsub.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmul.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2646,7 +2646,7 @@ __inst_float_arithmetic:
     fmul.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmul.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2662,7 +2662,7 @@ __inst_float_arithmetic:
     fmul.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fdiv.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2678,7 +2678,7 @@ __inst_float_arithmetic:
     fdiv.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fdiv.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2694,7 +2694,7 @@ __inst_float_arithmetic:
     fdiv.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmadd.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2710,7 +2710,7 @@ __inst_float_arithmetic:
     fmadd.s ft2, ft0, ft1, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmadd.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2726,7 +2726,7 @@ __inst_float_arithmetic:
     fmadd.d ft2, ft0, ft1, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmsub.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2742,7 +2742,7 @@ __inst_float_arithmetic:
     fmsub.s ft2, ft0, ft1, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmsub.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2758,7 +2758,7 @@ __inst_float_arithmetic:
     fmsub.d ft2, ft0, ft1, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fnmadd.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2774,7 +2774,7 @@ __inst_float_arithmetic:
     fnmadd.s ft2, ft0, ft1, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fnmadd.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2790,7 +2790,7 @@ __inst_float_arithmetic:
     fnmadd.d ft2, ft0, ft1, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fnmsub.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2806,7 +2806,7 @@ __inst_float_arithmetic:
     fnmsub.s ft2, ft0, ft1, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fnmsub.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2822,7 +2822,7 @@ __inst_float_arithmetic:
     fnmsub.d ft2, ft0, ft1, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmax.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2837,7 +2837,7 @@ __inst_float_arithmetic:
     fmax.s ft2, ft3, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmax.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2852,7 +2852,7 @@ __inst_float_arithmetic:
     fmax.d ft2, ft3, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmin.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2867,7 +2867,7 @@ __inst_float_arithmetic:
     fmin.s ft2, ft3, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmin.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2882,7 +2882,7 @@ __inst_float_arithmetic:
     fmin.d ft2, ft3, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmaxa.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2897,7 +2897,7 @@ __inst_float_arithmetic:
     fmaxa.s ft2, ft3, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmaxa.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2912,7 +2912,7 @@ __inst_float_arithmetic:
     fmaxa.d ft2, ft3, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmina.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2927,7 +2927,7 @@ __inst_float_arithmetic:
     fmina.s ft2, ft3, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmina.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2942,7 +2942,7 @@ __inst_float_arithmetic:
     fmina.d ft2, ft3, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fabs.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2957,7 +2957,7 @@ __inst_float_arithmetic:
     fabs.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fabs.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2972,7 +2972,7 @@ __inst_float_arithmetic:
     fabs.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fneg.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -2987,7 +2987,7 @@ __inst_float_arithmetic:
     fneg.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fneg.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3002,7 +3002,7 @@ __inst_float_arithmetic:
     fneg.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fsqrt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3017,7 +3017,7 @@ __inst_float_arithmetic:
     fsqrt.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fsqrt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3032,7 +3032,7 @@ __inst_float_arithmetic:
     fsqrt.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frecip.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3047,7 +3047,7 @@ __inst_float_arithmetic:
     frecip.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frecip.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3062,7 +3062,7 @@ __inst_float_arithmetic:
     frecip.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frsqrt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3077,7 +3077,7 @@ __inst_float_arithmetic:
     frsqrt.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frsqrt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3092,7 +3092,7 @@ __inst_float_arithmetic:
     frsqrt.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 
@@ -3109,7 +3109,7 @@ __inst_float_arithmetic:
     fscaleb.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fscaleb.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3125,7 +3125,7 @@ __inst_float_arithmetic:
     fscaleb.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：flogb.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3139,7 +3139,7 @@ __inst_float_arithmetic:
     flogb.s ft2, ft0;	//计算结果取整
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：flogb.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3153,7 +3153,7 @@ __inst_float_arithmetic:
     flogb.d ft2, ft0;	//计算结果取整
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcopysign.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3169,7 +3169,7 @@ __inst_float_arithmetic:
     fcopysign.s ft2, ft0, ft1;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcopysign.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3185,7 +3185,7 @@ __inst_float_arithmetic:
     fcopysign.d ft2, ft0, ft1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fclass.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3199,7 +3199,7 @@ __inst_float_arithmetic:
     fclass.s ft2, ft0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 浮点比较结果写入条件标志寄存器 fcc0，为避免测试覆盖调用方原有状态，
@@ -3219,7 +3219,7 @@ __inst_float_arithmetic:
     fcmp.caf.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cun.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3235,7 +3235,7 @@ __inst_float_arithmetic:
     fcmp.cun.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.ceq.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3251,7 +3251,7 @@ __inst_float_arithmetic:
     fcmp.ceq.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cueq.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3267,7 +3267,7 @@ __inst_float_arithmetic:
     fcmp.cueq.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.clt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3283,7 +3283,7 @@ __inst_float_arithmetic:
     fcmp.clt.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cult.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3299,7 +3299,7 @@ __inst_float_arithmetic:
     fcmp.cult.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cne.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3315,7 +3315,7 @@ __inst_float_arithmetic:
     fcmp.cne.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cor.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3331,7 +3331,7 @@ __inst_float_arithmetic:
     fcmp.cor.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cune.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3347,7 +3347,7 @@ __inst_float_arithmetic:
     fcmp.cune.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.saf.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3363,7 +3363,7 @@ __inst_float_arithmetic:
     fcmp.saf.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sun.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3379,7 +3379,7 @@ __inst_float_arithmetic:
     fcmp.sun.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.seq.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3395,7 +3395,7 @@ __inst_float_arithmetic:
     fcmp.seq.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sueq.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3411,7 +3411,7 @@ __inst_float_arithmetic:
     fcmp.sueq.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.slt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3427,7 +3427,7 @@ __inst_float_arithmetic:
     fcmp.slt.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sult.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3443,7 +3443,7 @@ __inst_float_arithmetic:
     fcmp.sult.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sle.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3459,7 +3459,7 @@ __inst_float_arithmetic:
     fcmp.sle.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sule.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3475,7 +3475,7 @@ __inst_float_arithmetic:
     fcmp.sule.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sne.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3491,7 +3491,7 @@ __inst_float_arithmetic:
     fcmp.sne.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sor.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3507,7 +3507,7 @@ __inst_float_arithmetic:
     fcmp.sor.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sune.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3523,7 +3523,7 @@ __inst_float_arithmetic:
     fcmp.sune.s $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.caf.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3539,7 +3539,7 @@ __inst_float_arithmetic:
     fcmp.caf.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cun.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3555,7 +3555,7 @@ __inst_float_arithmetic:
     fcmp.cun.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.ceq.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3571,7 +3571,7 @@ __inst_float_arithmetic:
     fcmp.ceq.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cueq.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3587,7 +3587,7 @@ __inst_float_arithmetic:
     fcmp.cueq.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.clt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3603,7 +3603,7 @@ __inst_float_arithmetic:
     fcmp.clt.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cult.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3619,7 +3619,7 @@ __inst_float_arithmetic:
     fcmp.cult.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cne.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3635,7 +3635,7 @@ __inst_float_arithmetic:
     fcmp.cne.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cor.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3651,7 +3651,7 @@ __inst_float_arithmetic:
     fcmp.cor.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.cune.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3667,7 +3667,7 @@ __inst_float_arithmetic:
     fcmp.cune.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.saf.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3683,7 +3683,7 @@ __inst_float_arithmetic:
     fcmp.saf.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sun.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3699,7 +3699,7 @@ __inst_float_arithmetic:
     fcmp.sun.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.seq.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3715,7 +3715,7 @@ __inst_float_arithmetic:
     fcmp.seq.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sueq.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3731,7 +3731,7 @@ __inst_float_arithmetic:
     fcmp.sueq.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.slt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3747,7 +3747,7 @@ __inst_float_arithmetic:
     fcmp.slt.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sult.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3763,7 +3763,7 @@ __inst_float_arithmetic:
     fcmp.sult.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sle.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3779,7 +3779,7 @@ __inst_float_arithmetic:
     fcmp.sle.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sule.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3795,7 +3795,7 @@ __inst_float_arithmetic:
     fcmp.sule.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sne.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3811,7 +3811,7 @@ __inst_float_arithmetic:
     fcmp.sne.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sor.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3827,7 +3827,7 @@ __inst_float_arithmetic:
     fcmp.sor.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcmp.sune.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3843,7 +3843,7 @@ __inst_float_arithmetic:
     fcmp.sune.d $fcc0, ft0, ft1;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 浮点比较用例结束，把 t7 中保存的原 fcc0 值写回条件标志寄存器。
@@ -3860,7 +3860,7 @@ __inst_float_arithmetic:
     fcvt.s.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fcvt.d.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3874,7 +3874,7 @@ __inst_float_arithmetic:
     fcvt.d.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ffint.s.w —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3888,7 +3888,7 @@ __inst_float_arithmetic:
     ffint.s.w ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ffint.s.l —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3902,7 +3902,7 @@ __inst_float_arithmetic:
     ffint.s.l ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ffint.d.w —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3916,7 +3916,7 @@ __inst_float_arithmetic:
     ffint.d.w ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ffint.d.l —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3930,7 +3930,7 @@ __inst_float_arithmetic:
     ffint.d.l ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftint.w.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3944,7 +3944,7 @@ __inst_float_arithmetic:
     ftint.w.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftint.w.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3958,7 +3958,7 @@ __inst_float_arithmetic:
     ftint.w.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftint.l.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3972,7 +3972,7 @@ __inst_float_arithmetic:
     ftint.l.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftint.l.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -3986,7 +3986,7 @@ __inst_float_arithmetic:
     ftint.l.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrm.w.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4000,7 +4000,7 @@ __inst_float_arithmetic:
     ftintrm.w.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrm.w.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4014,7 +4014,7 @@ __inst_float_arithmetic:
     ftintrm.w.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrm.l.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4028,7 +4028,7 @@ __inst_float_arithmetic:
     ftintrm.l.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrm.l.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4042,7 +4042,7 @@ __inst_float_arithmetic:
     ftintrm.l.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrp.w.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4056,7 +4056,7 @@ __inst_float_arithmetic:
     ftintrp.w.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrp.w.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4070,7 +4070,7 @@ __inst_float_arithmetic:
     ftintrp.w.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrp.l.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4084,7 +4084,7 @@ __inst_float_arithmetic:
     ftintrp.l.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrp.l.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4098,7 +4098,7 @@ __inst_float_arithmetic:
     ftintrp.l.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrz.w.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4112,7 +4112,7 @@ __inst_float_arithmetic:
     ftintrz.w.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrz.w.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4126,7 +4126,7 @@ __inst_float_arithmetic:
     ftintrz.w.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrz.l.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4140,7 +4140,7 @@ __inst_float_arithmetic:
     ftintrz.l.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrz.l.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4154,7 +4154,7 @@ __inst_float_arithmetic:
     ftintrz.l.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrne.w.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4168,7 +4168,7 @@ __inst_float_arithmetic:
     ftintrne.w.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrne.w.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4182,7 +4182,7 @@ __inst_float_arithmetic:
     ftintrne.w.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrne.l.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4196,7 +4196,7 @@ __inst_float_arithmetic:
     ftintrne.l.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：ftintrne.l.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4210,7 +4210,7 @@ __inst_float_arithmetic:
     ftintrne.l.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frint.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4224,7 +4224,7 @@ __inst_float_arithmetic:
     frint.s ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：frint.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4238,7 +4238,7 @@ __inst_float_arithmetic:
     frint.d ft2, ft0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmov.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4251,7 +4251,7 @@ __inst_float_arithmetic:
     fmov.s ft2, ft3;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fmov.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4264,7 +4264,7 @@ __inst_float_arithmetic:
     fmov.d ft2, ft3;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 后一组浮点比较/条件跳转测试同样会修改 fcc0，再次保存当前值到 t7。
@@ -4283,7 +4283,7 @@ __inst_float_arithmetic:
     fsel ft2, ft3, ft0, $fcc0;
     movfr2gr.s t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：movgr2fr.w —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4301,7 +4301,7 @@ __inst_float_arithmetic:
     movfr2gr.s t2, ft0;
     movfr2gr.s t3, ft1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：movgr2fr.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4319,7 +4319,7 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft0;
     movfr2gr.d t3, ft1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：movgr2frh.w —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4337,7 +4337,7 @@ __inst_float_arithmetic:
     movfrh2gr.s t2, ft0;
     movfrh2gr.s t3, ft1;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：movfcsr2gr —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4348,7 +4348,7 @@ __inst_float_arithmetic:
     li.w t3, 0x55555555;
     movfcsr2gr t2, fcsr0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     beq t2, t3, erro_exit;
 
 // R3.1 指令测试：movgr2fcsr —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4362,7 +4362,7 @@ __inst_float_arithmetic:
     movfcsr2gr t3, fcsr0;
     movgr2fcsr fcsr0, t2;   // 还原
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     beq t2, t3, erro_exit;
 
 // R3.1 指令测试：movcf2gr —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4373,7 +4373,7 @@ __inst_float_arithmetic:
     li.w t3, 0x55555555;
     movcf2gr t2, $fcc0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     beq t2, t3, erro_exit;
 
 // R3.1 指令测试：movgr2cf —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4387,7 +4387,7 @@ __inst_float_arithmetic:
     movcf2gr t3, $fcc0;
     movgr2cf $fcc0, t2;   // 还原
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     beq t2, t3, erro_exit;
 
 // R3.1 指令测试：movcf2fr —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4399,7 +4399,7 @@ __inst_float_arithmetic:
     movcf2fr ft0, $fcc0;
     movfr2gr.s t2, ft0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     beq t2, t3, erro_exit;
 
 // R3.1 指令测试：movfr2cf —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4414,7 +4414,7 @@ __inst_float_arithmetic:
     movcf2gr t2, $fcc0;
     movgr2cf $fcc0, t0;    // 还原
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：bceqz —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
@@ -4439,87 +4439,87 @@ __inst_float_arithmetic:
 // 做法：按下方立即数准备操作数，执行真实的 fld.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.w t3, 0x12345678;
 	movgr2fr.d ft2, zero;
 	fld.s ft2, t0, 0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fld.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fld.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.d t3, 0x9abcdef012345678;
 	movgr2fr.d ft2, zero;
 	fld.d ft2, t0, 0;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fst.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fst.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.w t1, 0x12345678;
 	movgr2fr.w ft2, t1;
 	fst.s ft2, t0, 0x8;
     movfr2gr.d t2, ft2;
 	ld.w t3, t0, 0x8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fst.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fst.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.d t1, 0x5a5a5a5a5a5a5a5a;
 	movgr2fr.d ft2, t1;
 	fst.d ft2, t0, 0x8;
     movfr2gr.d t2, ft2;
 	ld.d t3, t0, 0x8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldx.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldx.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.w t3, 0x12345678;
 	movgr2fr.d ft2, zero;
 	fldx.s ft2, t0, zero;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldx.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldx.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.d t3, 0x9abcdef012345678;
 	movgr2fr.d ft2, zero;
 	fldx.d ft2, t0, zero;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstx.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstx.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.w t1, 0x12345678;
 	li.w t4, 0x8;
 	movgr2fr.w ft2, t1;
@@ -4527,14 +4527,14 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.w t3, t0, 0x8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstx.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstx.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	li.d t1, 0x5a5a5a5a5a5a5a5a;
 	li.w t4, 0x8;
 	movgr2fr.d ft2, t1;
@@ -4542,70 +4542,70 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.d t3, t0, 0x8;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldgt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldgt.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t1, t0, -0x8;
 	li.w t3, 0x12345678;
 	movgr2fr.d ft2, zero;
 	fldgt.s ft2, t0, t1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldle.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldle.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t1, t0, 0x8;
 	li.w t3, 0x12345678;
 	movgr2fr.d ft2, zero;
 	fldle.s ft2, t0, t1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldgt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldgt.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t1, t0, -0x8;
 	li.d t3, 0x9abcdef012345678;
 	movgr2fr.d ft2, zero;
 	fldgt.d ft2, t0, t1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fldle.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fldle.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t1, t0, 0x8;
 	li.d t3, 0x9abcdef012345678;
 	movgr2fr.d ft2, zero;
 	fldle.d ft2, t0, t1;
     movfr2gr.d t2, ft2;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstgt.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstgt.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t0, t0, 0x8;
 	addi.d t4, t0, -0x8;
 	li.w t1, 0x12345678;
@@ -4614,14 +4614,14 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.w t3, t0, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstle.s —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstle.s 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t0, t0, 0x8;
 	addi.d t4, t0, 0x8;
 	li.w t1, 0x12345678;
@@ -4630,14 +4630,14 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.w t3, t0, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstgt.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstgt.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t0, t0, 0x8;
 	addi.d t4, t0, -0x8;
 	li.d t1, 0x9abcdef012345678;
@@ -4646,14 +4646,14 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.d t3, t0, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // R3.1 指令测试：fstle.d —— 属于“浮点加减乘除、开方/倒数、分类、比较、类型转换、寄存器搬运及浮点访存”这一类。
 // 做法：按下方立即数准备操作数，执行真实的 fstle.d 指令，再与预期值比较。
 // 预期：结果必须与芯片手册规定的运算结果一致，否则跳到 erro_exit 返回失败。
 // 目的：直接验证 CPU 对该指令的译码和执行是否正确，覆盖 R3.1 指令级需求。
-	la t0, test_fvar;
+	la.local t0, test_fvar;
 	addi.d t0, t0, 0x8;
 	addi.d t4, t0, 0x8;
 	li.d t1, 0x9abcdef012345678;
@@ -4662,7 +4662,7 @@ __inst_float_arithmetic:
     movfr2gr.d t2, ft2;
 	ld.d t3, t0, 0;
 1:
-    la a0, 1b;
+    la.local a0, 1b;
     bne t2, t3, erro_exit;
 
 // 浮点指令类全部用例通过，所有 R3.1 指令测试完成。

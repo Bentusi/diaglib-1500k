@@ -31,7 +31,7 @@
 #   - 浮点寄存器只测 fa0~fa7、ft0~ft15、fs0~fs7，其中 ft 系列同时充当循环外
 #     的临时结果寄存器，测试前不保存它们，避免保存动作本身用掉被测寄存器；
 #   - 本文件是上电阶段专用，必须在关中断临界区内调用，防止中断破坏寄存器值。
-#   - 宏 DIAG_GENERAL_REG / DIAG_GEN_FLOAT_REG 中 la a0,1b 把失败位置地址留给上层定位，
+#   - 宏 DIAG_GENERAL_REG / DIAG_GEN_FLOAT_REG 中 la.local a0,1b 把失败位置地址留给上层定位，
 #     随后比较不等就跳 erro_exit。
 # --------------------------------------------------------------------------------------------------
 #include "regdef.h"
@@ -44,7 +44,7 @@
 	addi.d reg, init, 0; \
 	addi.d result, reg, 0; \
 1: \
-    la a0, 1b; \
+    la.local a0, 1b; \
     bne init, result, erro_exit;
 
 # 浮点寄存器测试宏：用 movgr2fr.d 把整数寄存器内容搬进浮点寄存器，
@@ -53,7 +53,7 @@
 	movgr2fr.d reg, init; \
 	movfr2gr.d result, reg; \
 1: \
-    la a0, 1b; \
+    la.local a0, 1b; \
     bne init, result, erro_exit;
 
 
@@ -94,7 +94,7 @@ __gen_reg_diag:
 	# 和结果寄存器 r22 不在这里保存：t 系列在下一批循环里单独测试，
 	# 结果寄存器由宏临时使用且不参与读写测试。
 	//保存 r0 ~ r31; 不包含: r0 is zero, r12 ~ r20 is t0 ~ t8, r22 is res
-	la t0, general_reg;
+	la.local t0, general_reg;
 	st.d ra, t0, REG_SIZE * 0;
 	st.d tp, t0, REG_SIZE * 1;
 	st.d sp, t0, REG_SIZE * 2;
@@ -255,7 +255,7 @@ __gen_reg_diag:
 	# 顺序必须与保存时一致；恢复 ra/sp 等关键寄存器后仍继续执行恢复代码，
 	# 所以最后才恢复 t0/t1 等后续还要用的寄存器，且全程不调用子程序。
 	//恢复 r0 ~ r31; 不包含: r0 is zero, r12 ~ r20 is t0 ~ t8, r22 is res
-	la t0, general_reg;
+	la.local t0, general_reg;
 	ld.d ra, t0, REG_SIZE * 0;
 	ld.d tp, t0, REG_SIZE * 1;
 	ld.d sp, t0, REG_SIZE * 2;
@@ -281,10 +281,10 @@ __gen_reg_diag:
 
 /**************************浮点通用寄存器诊断***************************/
 
-	la t0, general_reg;
+	la.local t0, general_reg;
 
 	//保存 f0 ~ f31; 不包含: ft0 ~ ft1520 is t8 ~ t23
-	la t0, general_reg;
+	la.local t0, general_reg;
 	fst.d fa0, t0, REG_SIZE * 0;
 	fst.d fa1, t0, REG_SIZE * 1;
 	fst.d fa2, t0, REG_SIZE * 2;
@@ -413,7 +413,7 @@ __gen_reg_diag:
 	 * 注意保存与恢复必须成对出现，且本段只使用整数寄存器做地址计算，
 	 * 不会在恢复途中再次改写已恢复的浮点寄存器。 */
 	//恢复 f0 ~ f31; 不包含: ft0 ~ ft1520 is t8 ~ t23
-	la t0, general_reg;
+	la.local t0, general_reg;
 	fld.d fa0, t0, REG_SIZE * 0;
 	fld.d fa1, t0, REG_SIZE * 1;
 	fld.d fa2, t0, REG_SIZE * 2;
@@ -440,7 +440,7 @@ success_exit:
     jirl zero, ra, 0;
 
 # 任意一位比较失败都会跳到这里：返回 1，表示 R2.1/R2.2 寄存器读写诊断失败。
-# a0 保留了失败点的地址（宏里 la a0,1b），上层可据此定位是哪条测试指令。
+# a0 保留了失败点的地址（宏里 la.local a0,1b），上层可据此定位是哪条测试指令。
 erro_exit:
     li.d a0, 1;
     jirl zero, ra, 0;

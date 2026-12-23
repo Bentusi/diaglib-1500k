@@ -1,0 +1,73 @@
+# diaglib-1500k 开发板可执行程序构建（main/main_board.c）
+#
+#   make -f Makefile.board                        编译并链接板端 ELF 与 BIN（默认输出 build-board/）
+#   make -f Makefile.board CROSS_COMPILE=loongarch64-linux-gnu-   指定交叉工具链前缀
+#   make -f Makefile.board BOARD_RAM_BASE=0x9000000000200000 BOARD_RAM_SIZE=0x200000
+#   make -f Makefile.board clean
+#
+# 默认使用 port/board/ 下的极简裸机运行层（启动入口 + UART0 打印 + 最小内存函数 + 链接脚本），
+# 使 main_board 能独立链接成可执行程序。接入真实板级 BSP 时可覆盖以下变量：
+#   BOARD_BSP_DIR   板级头文件/启动文件所在目录（默认 port/board）
+#   BOARD_INCLUDES  额外头文件搜索参数（如多个 -I 目录）
+#   BOARD_SRCS      板级启动文件与板级支持源文件列表
+#   BOARD_LDS       链接脚本路径
+#   EXTRA_CFLAGS / EXTRA_LDFLAGS  追加的编译/链接参数
+#
+# 产物：
+#   $(BUILD)/diag_board       ELF 可执行文件（供调试器/加载器使用）
+#   $(BUILD)/diag_board.bin   纯二进制镜像（供板端烧录或加载器使用）
+#   $(BUILD)/diag_board.map   链接映射文件（核对入口、工作区和栈地址）
+
+CROSS_COMPILE ?= $(shell for p in loongarch64-linux-gnu- loongarch64-unknown-linux-gnu- loongarch64-gnu-elf-; do \
+                   if command -v $${p}gcc >/dev/null 2>&1; then echo $$p; break; fi; \
+                 done)
+
+ifeq ($(strip $(CROSS_COMPILE)),)
+$(error 未找到 LoongArch 交叉编译器，请安装 loongarch64-linux-gnu-gcc / loongarch64-gnu-elf-gcc，或用 CROSS_COMPILE=<前缀> 指定)
+endif
+
+CC      := $(CROSS_COMPILE)gcc
+OBJCOPY := $(CROSS_COMPILE)objcopy
+BUILD   ?= build-board
+
+BOARD_BSP_DIR  ?= port/board
+BOARD_INCLUDES ?= -I$(BOARD_BSP_DIR)
+BOARD_SRCS     ?= $(BOARD_BSP_DIR)/board_start.S $(BOARD_BSP_DIR)/board_runtime.c
+BOARD_LDS      ?= $(BOARD_BSP_DIR)/board.lds
+BOARD_RAM_BASE ?= 0x9000000000200000
+BOARD_RAM_SIZE ?= 0x200000
+
+LIB_SRCS   := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c) \
+              $(wildcard src/asm/*.S) port/diag_port_template.c port/board_template_conf.c
+BOARD_ALL  := $(LIB_SRCS) main/main_board.c $(BOARD_SRCS)
+DEPS       := $(wildcard include/diaglib/*.h) $(wildcard src/*.h) $(wildcard src/periph/*.h) \
+              $(wildcard src/feat/*.h) $(wildcard port/*.h) $(wildcard $(BOARD_BSP_DIR)/*.h) $(BOARD_LDS)
+
+GCC_INCLUDE := $(shell $(CC) -print-file-name=include)
+LIBGCC      := $(shell $(CC) -print-libgcc-file-name)
+CFLAGS      := -std=gnu11 -O2 -g -Wall -Wextra -march=loongarch64 -mstrict-align \
+               -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector \
+               -fno-asynchronous-unwind-tables -fno-unwind-tables \
+               -nostdinc -Iinclude -Iinclude/diaglib -Isrc $(BOARD_INCLUDES) -isystem $(GCC_INCLUDE) \
+               $(EXTRA_CFLAGS)
+LDFLAGS     := -nostdlib -no-pie -static -Wl,--build-id=none -Wl,-T,$(BOARD_LDS) \
+               -Wl,--defsym=BOARD_RAM_BASE=$(BOARD_RAM_BASE) -Wl,--defsym=BOARD_RAM_SIZE=$(BOARD_RAM_SIZE) \
+               -Wl,-Map,$(BUILD)/diag_board.map $(EXTRA_LDFLAGS)
+
+BOARD_ELF := $(BUILD)/diag_board
+BOARD_BIN := $(BUILD)/diag_board.bin
+
+.PHONY: all clean
+
+all: $(BOARD_ELF) $(BOARD_BIN)
+
+$(BOARD_ELF): $(BOARD_ALL) $(DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BOARD_ALL) -Wl,--start-group $(LIBGCC) -Wl,--end-group
+
+$(BOARD_BIN): $(BOARD_ELF)
+	$(OBJCOPY) -O binary $< $@
+
+clean:
+	@rm -rf $(BUILD)
+	@echo "removed $(BUILD)"
