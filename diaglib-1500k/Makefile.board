@@ -1,9 +1,16 @@
-# diaglib-1500k 开发板可执行程序构建（main/main_board.c）
+# diaglib-1500k 开发板构建（诊断静态库 + main_board 可执行程序）
 #
-#   make -f Makefile.board                        编译并链接板端 ELF 与 BIN（默认输出 build-board/）
+#   make -f Makefile.board                        先编 libdiag1500k.a，再链接板端 ELF/BIN
+#   make -f Makefile.board lib                    仅编译诊断静态库
+#   make -f Makefile.board app                    编译静态库并链接板端可执行程序
 #   make -f Makefile.board CROSS_COMPILE=loongarch64-linux-gnu-   指定交叉工具链前缀
 #   make -f Makefile.board BOARD_RAM_BASE=0x9000000000800000 BOARD_RAM_SIZE=0x200000
 #   make -f Makefile.board clean
+#
+# 构建分层：
+#   1) 静态库 $(BUILD)/libdiag1500k.a：src/ 下的诊断核心、外设寄存器和功能级诊断（含 LoongArch 汇编）；
+#   2) 可执行程序 $(BUILD)/diag_board：main/main_board.c + 端口模板/板级配置 + 板级运行层，
+#      通过链接静态库得到最终板端镜像。
 #
 # 默认使用 port/board/ 下的极简裸机运行层（启动入口 + UART0 打印 + 最小内存函数 + 链接脚本），
 # 使 main_board 能独立链接成可执行程序。接入真实板级 BSP 时可覆盖以下变量：
@@ -14,6 +21,7 @@
 #   EXTRA_CFLAGS / EXTRA_LDFLAGS  追加的编译/链接参数
 #
 # 产物：
+#   $(BUILD)/libdiag1500k.a   诊断静态库（可单独提供给板级工程链接）
 #   $(BUILD)/diag_board       ELF 可执行文件（供调试器/加载器使用）
 #   $(BUILD)/diag_board.bin   纯二进制镜像（供板端烧录或加载器使用）
 #   $(BUILD)/diag_board.map   链接映射文件（核对入口、工作区和栈地址）
@@ -27,8 +35,10 @@ $(error 未找到 LoongArch 交叉编译器，请安装 loongarch64-linux-gnu-gc
 endif
 
 CC      := $(CROSS_COMPILE)gcc
+AR      := $(CROSS_COMPILE)ar
 OBJCOPY := $(CROSS_COMPILE)objcopy
 BUILD   ?= build-board
+OBJ_DIR := $(BUILD)/obj
 
 BOARD_BSP_DIR  ?= port/board
 BOARD_INCLUDES ?= -I$(BOARD_BSP_DIR)
@@ -39,11 +49,15 @@ BOARD_LDS      ?= $(BOARD_BSP_DIR)/board.lds
 BOARD_RAM_BASE ?= 0x9000000000800000
 BOARD_RAM_SIZE ?= 0x200000
 
-LIB_SRCS   := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c) \
-              $(wildcard src/asm/*.S) port/diag_port_template.c port/board_template_conf.c
-BOARD_ALL  := $(LIB_SRCS) main/main_board.c $(BOARD_SRCS)
-DEPS       := $(wildcard include/diaglib/*.h) $(wildcard src/*.h) $(wildcard src/periph/*.h) \
-              $(wildcard src/feat/*.h) $(wildcard port/*.h) $(wildcard $(BOARD_BSP_DIR)/*.h) $(BOARD_LDS)
+# 诊断库只包含 src/ 下与硬件无关/外设封装相关的对象，不包含 main 和板级端口实现
+LIB_C_SRCS   := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c)
+LIB_ASM_SRCS := $(wildcard src/asm/*.S)
+APP_SRCS     := main/main_board.c port/diag_port_template.c port/board_template_conf.c $(BOARD_SRCS)
+
+LIB_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(LIB_C_SRCS)) \
+            $(patsubst %.S,$(OBJ_DIR)/%.o,$(LIB_ASM_SRCS))
+APP_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(filter %.c,$(APP_SRCS))) \
+            $(patsubst %.S,$(OBJ_DIR)/%.o,$(filter %.S,$(APP_SRCS)))
 
 GCC_INCLUDE := $(shell $(CC) -print-file-name=include)
 LIBGCC      := $(shell $(CC) -print-libgcc-file-name)
@@ -51,25 +65,54 @@ CFLAGS      := -std=gnu11 -O2 -g -Wall -Wextra -march=loongarch64 -mstrict-align
                -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector \
                -fno-asynchronous-unwind-tables -fno-unwind-tables \
                -nostdinc -Iinclude -Iinclude/diaglib -Isrc $(BOARD_INCLUDES) -isystem $(GCC_INCLUDE) \
-               $(EXTRA_CFLAGS)
+               -MMD -MP $(EXTRA_CFLAGS)
 LDFLAGS     := -nostdlib -no-pie -static -Wl,--build-id=none -Wl,-T,$(BOARD_LDS) \
                -Wl,--defsym=BOARD_RAM_BASE=$(BOARD_RAM_BASE) -Wl,--defsym=BOARD_RAM_SIZE=$(BOARD_RAM_SIZE) \
                -Wl,-Map,$(BUILD)/diag_board.map $(EXTRA_LDFLAGS)
 
+BOARD_LIB := $(BUILD)/libdiag1500k.a
 BOARD_ELF := $(BUILD)/diag_board
 BOARD_BIN := $(BUILD)/diag_board.bin
 
-.PHONY: all clean
+.PHONY: all lib app clean
 
 all: $(BOARD_ELF) $(BOARD_BIN)
 
-$(BOARD_ELF): $(BOARD_ALL) $(DEPS)
+lib: $(BOARD_LIB)
+
+app: $(BOARD_ELF) $(BOARD_BIN)
+
+# 逐文件编译，便于修改单个诊断源文件时只重编对应对象并更新静态库
+$(OBJ_DIR)/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "CC $< -> $@"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/%.o: %.S
+	@mkdir -p $(@D)
+	@echo "CC $< -> $@"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+# 先归档诊断静态库，再链接应用对象；删旧库后重建，避免源文件移除后残留旧成员
+$(BOARD_LIB): $(LIB_OBJS)
+	@mkdir -p $(@D)
+	@rm -f $@
+	@echo "AR $^ -> $@"
+	@$(AR) rcs $@ $^
+
+# main_board 通过 libdiag1500k.a 获取诊断接口，最后补 libgcc 提供必要辅助函数
+$(BOARD_ELF): $(BOARD_LIB) $(APP_OBJS) $(BOARD_LDS)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BOARD_ALL) -Wl,--start-group $(LIBGCC) -Wl,--end-group
+	@echo "LD $^ -> $@"
+	@$(CC) $(LDFLAGS) -o $@ $(APP_OBJS) -Wl,--start-group $(BOARD_LIB) $(LIBGCC) -Wl,--end-group
 
 $(BOARD_BIN): $(BOARD_ELF)
-	$(OBJCOPY) -O binary $< $@
+	@echo "OBJCOPY $< -> $@"
+	@$(OBJCOPY) -O binary $< $@
 
 clean:
 	@rm -rf $(BUILD)
 	@echo "removed $(BUILD)"
+
+# 自动依赖文件：头文件或板级头文件变化时自动重编相关对象
+-include $(LIB_OBJS:.o=.d) $(APP_OBJS:.o=.d)

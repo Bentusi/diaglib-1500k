@@ -1,61 +1,107 @@
-# diaglib-1500k 主机模拟构建/自检
+# diaglib-1500k 主机模拟构建/自检（诊断静态库 + 应用链接）
 #
-#   make -f Makefile.host          仅编译（回归测试 + 主机应用）
+#   make -f Makefile.host          先编 libdiag1500k.a，再链接回归测试 + 主机应用
+#   make -f Makefile.host lib      仅编译主机模拟诊断静态库
 #   make -f Makefile.host test     编译并运行 main/test_main.c 里的全部断言，全绿返回 0
 #   make -f Makefile.host host     仅编译主机应用 main/main_host.c -> build-host/diag_host_app
 #   make -f Makefile.host san      ASan + UBSan 构建并运行回归用例（越界/悬垂/未定义行为回归）
 #   make -f Makefile.host strict   逐文件 -Wshadow -Wconversion -Wsign-conversion 编译，口径为零告警
 #   make -f Makefile.host clean
 #
-# 板端应用 main/main_board.c 需与 port/diag_port_template.c、板级配置和 libdiag1500k.a
-# 一起随目标机工程编译，不参与主机模拟链接；主机侧仅做 strict 语法/告警检查。
-# 目标机静态库请用 CMake（需要 loongarch64-gnu-elf 工具链）：
+# 构建分层（与 Makefile.board 的静态库口径一致）：
+#   1) 静态库 $(BUILD)/libdiag1500k.a：src/ 诊断代码 + 主机模拟硬件模型（port/host/）
+#      + 板级配置模板，全部带 -DDIAG_HOST_SIM 编译；
+#   2) 可执行程序：main/test_main.c 与 main/main_host.c 各自只编译入口文件，
+#      通过链接静态库得到 diag_test / diag_host_app。
+#
+# 板端应用 main/main_board.c 需与 port/diag_port_template.c、板级配置一起随目标机工程编译
+# （见 Makefile.board），不参与主机模拟链接；主机侧仅做 strict 语法/告警检查。
+# 目标机静态库交付构建仍可用 CMake（需要 loongarch64-gnu-elf 工具链）：
 #   cmake -S . -B build && cmake --build build
 
 CC      ?= gcc
+AR      ?= ar
 BUILD   ?= build-host
-CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM -Iinclude -Iinclude/diaglib -Isrc
+OBJ_DIR     := $(BUILD)/obj
+SAN_OBJ_DIR := $(BUILD)/obj-san
+CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -DDIAG_HOST_SIM -Iinclude -Iinclude/diaglib -Isrc -MMD -MP
+SAN_CFLAGS  := $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer
+
+# 诊断库主体：src/ 诊断代码 + 主机模拟硬件模型 + 板级配置模板
 LIB_SRCS := $(wildcard src/*.c) $(wildcard src/periph/*.c) $(wildcard src/feat/*.c) \
             port/host/diag_sim.c $(wildcard port/host/sim/*.c) \
             port/board_template_conf.c
-TEST_SRCS   := $(LIB_SRCS) main/test_main.c
-HOST_SRCS   := $(LIB_SRCS) main/main_host.c
-STRICT_SRCS := $(LIB_SRCS) main/test_main.c main/main_host.c main/main_board.c
+LIB_OBJS     := $(patsubst %.c,$(OBJ_DIR)/%.o,$(LIB_SRCS))
+SAN_LIB_OBJS := $(patsubst %.c,$(SAN_OBJ_DIR)/%.o,$(LIB_SRCS))
+
+TEST_OBJS := $(OBJ_DIR)/main/test_main.o
+HOST_OBJS := $(OBJ_DIR)/main/main_host.o
+SAN_OBJS  := $(SAN_OBJ_DIR)/main/test_main.o
+
+LIB_A     := $(BUILD)/libdiag1500k.a
+SAN_LIB_A := $(BUILD)/libdiag1500k_san.a
 TARGET      := $(BUILD)/diag_test
 HOST_TARGET := $(BUILD)/diag_host_app
-DEPS        := $(wildcard include/diaglib/*.h) src/diag_groups.h src/feat/diag_feat.h \
-               port/host/diag_sim.h port/host/sim/sim_dev.h
+STRICT_SRCS := $(LIB_SRCS) main/test_main.c main/main_host.c main/main_board.c
 STRICT      := -Wshadow -Wconversion -Wsign-conversion -Wpointer-arith
 
-.PHONY: all test host san strict clean
+.PHONY: all lib test host san strict clean
 
 all: $(TARGET) $(HOST_TARGET)
 
-$(TARGET): $(TEST_SRCS) $(DEPS)
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $(TEST_SRCS)
+lib: $(LIB_A)
 
-$(HOST_TARGET): $(HOST_SRCS) $(DEPS)
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $(HOST_SRCS)
+# 逐文件编译并归档诊断静态库；删旧库后重建，避免源文件移除后残留旧成员
+$(OBJ_DIR)/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "CC $< -> $@"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(SAN_OBJ_DIR)/%.o: %.c
+	@mkdir -p $(@D)
+	@echo "CC $< -> $@"
+	@$(CC) $(SAN_CFLAGS) -c $< -o $@
+
+$(LIB_A): $(LIB_OBJS)
+	@mkdir -p $(@D)
+	@rm -f $@
+	@echo "AR $^ -> $@"
+	@$(AR) rcs $@ $^
+
+# sanitizer 版本必须单独归档，否则诊断代码本身不会被 ASan/UBSan 覆盖
+$(SAN_LIB_A): $(SAN_LIB_OBJS)
+	@mkdir -p $(@D)
+	@rm -f $@
+	@echo "AR $^ -> $@"
+	@$(AR) rcs $@ $^
+
+# 入口文件编译成对象后链接静态库
+$(TARGET): $(TEST_OBJS) $(LIB_A)
+	@echo "LD $^ -> $@"
+	@$(CC) $(CFLAGS) -o $@ $^
+
+$(HOST_TARGET): $(HOST_OBJS) $(LIB_A)
+	@echo "LD $^ -> $@"
+	@$(CC) $(CFLAGS) -o $@ $^
 
 test: $(TARGET)
 	@./$(TARGET)
 
 host: $(HOST_TARGET)
 
+$(BUILD)/diag_san: $(SAN_OBJS) $(SAN_LIB_A)
+	@echo "LD $^ -> $@"
+	@$(CC) $(SAN_CFLAGS) -o $@ $^
+
 san: $(BUILD)/diag_san
 	@ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/diag_san | tail -2
-
-$(BUILD)/diag_san: $(TEST_SRCS) $(DEPS)
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(TEST_SRCS)
 
 # 严格口径：裸机代码里的隐式窄化最容易变成地址/数值截断，单独一轮零告警才算过
 strict:
 	@mkdir -p $(BUILD)/strict && rm -f $(BUILD)/strict/warn.log
 	@for f in $(STRICT_SRCS); do \
-	  $(CC) -std=gnu11 -O2 -Wall -Wextra $(STRICT) -DDIAG_HOST_SIM \
+	  @echo "CC $$f -> $(BUILD)/strict/$$(basename $$f).o"
+	  @$(CC) -std=gnu11 -O2 -Wall -Wextra $(STRICT) -DDIAG_HOST_SIM \
 	        -Iinclude -Iinclude/diaglib -Isrc -c $$f \
 	        -o $(BUILD)/strict/$$(basename $$f).o 2>>$(BUILD)/strict/warn.log || exit 1; \
 	done
@@ -64,3 +110,7 @@ strict:
 clean:
 	@rm -rf $(BUILD)
 	@echo "removed $(BUILD)"
+
+# 自动依赖文件：头文件变化时自动重编相关对象
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(HOST_OBJS:.o=.d)
+-include $(SAN_LIB_OBJS:.o=.d) $(SAN_OBJS:.o=.d)
