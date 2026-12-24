@@ -87,7 +87,7 @@ static void fill_workspaces(void)
  *   - pwm_loop / uart_comms / i2c_slaves / gpio_pairs：环回诊断的激励与采样对象；
  *   - spi_nor / sdio_media / emmc_media：介质读写钩子（主机里由 sim_* 模拟实现）；
  *   - ecc / gmac_comm / hpet_cmp：计数寄存器、DMA 描述符与频率基准。
- * 真实板卡应按原理图逐项填写（port/board_template_conf.c 是空模板）；
+ * 真实板卡应按原理图逐项填写（port/board_template_conf.c 是开发板默认满配模板，可直接复制改表）；
  * 缺项或未确认项的语义是“禁用该诊断”，不算诊断错误。
  */
 static const diag_board_conf_t *app_board_conf(void)

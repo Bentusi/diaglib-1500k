@@ -14,7 +14,8 @@
  *               1) port/diag_port_template.c：提供 now_us / crit_enter / crit_exit / RAM 与 ROM
  *                  独占区 / delay_us / log，并暴露 diag_port_instance()。RAM/ROM 段由链接脚本
  *                  划出，不能与任务栈、堆或业务数据共享；ROM 段建议取代码段或运行期不变的常量区；
- *               2) port/board_template_conf.c：按本板原理图填写 g_diag_board_template（外设通道
+ *               2) port/board_template_conf.c：开发板已默认满配（全部通道不裁剪 + 十项功能诊断
+ *                  前提齐备，含各路回环）；换板卡时按原理图改 g_diag_board_template（外设通道
  *                  裁剪、业务占用组的写许可、各功能诊断的硬件前提）。缺项 = 该项禁用，不算错误；
  *               3) 业务启动代码在调用 diag_board_boot() 前完成时钟/DDR/串口等基础初始化，
  *                  保证时基可读、工作区可访问。上电诊断会短暂写外设寄存器并恢复，必须在业务

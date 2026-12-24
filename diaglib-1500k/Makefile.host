@@ -100,8 +100,8 @@ san: $(BUILD)/diag_san
 strict:
 	@mkdir -p $(BUILD)/strict && rm -f $(BUILD)/strict/warn.log
 	@for f in $(STRICT_SRCS); do \
-	  @echo "CC $$f -> $(BUILD)/strict/$$(basename $$f).o"
-	  @$(CC) -std=gnu11 -O2 -Wall -Wextra $(STRICT) -DDIAG_HOST_SIM \
+	  echo "CC $$f -> $(BUILD)/strict/$$(basename $$f).o"; \
+	  $(CC) -std=gnu11 -O2 -Wall -Wextra $(STRICT) -DDIAG_HOST_SIM \
 	        -Iinclude -Iinclude/diaglib -Isrc -c $$f \
 	        -o $(BUILD)/strict/$$(basename $$f).o 2>>$(BUILD)/strict/warn.log || exit 1; \
 	done
