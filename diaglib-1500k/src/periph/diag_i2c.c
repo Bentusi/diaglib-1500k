@@ -25,11 +25,14 @@
  * CYCLE_READ 项：分频预置 PRERlo/PRERhi、控制 CTR、从机地址 SLV_CTRL —— 初始化后固定。
  * TXR/RXR/CR/SR 在每次传输中变化（且 0x03、0x04 是读写别名偏移），不做基准比对。
  * CTR 的 INIT_VALUE 基准取"引导已把本总线使能"之后的值（使能位已置起），与功能级探测里
- * "CTR 使能位为 0 则说明板级前提未满足、跳过探测"的判定保持一致。位序 [待手册核对]。 */
+ * "CTR 使能位为 0 则说明板级前提未满足、跳过探测"的判定保持一致。
+ * 位序已按《龙芯2K1500处理器用户手册 V1.0》§16.4.3 核对：bit7=EN（模块工作使能）、
+ * bit6=IEN（中断使能）、bit5=Slave_mode（仅 I2C2 有效）、bit4:0 保留；
+ * 故"主模式已使能"的期望值为 0x80（旧库按 OpenCores 习惯填的 0x21 是错误位序）。 */
 static reg_t i2c_reg[] = {
     {"PRERlo", 0x00000000000000ff, 0x00, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"PRERhi", 0x00000000000000ff, 0x01, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
-    {"CTR", 0x0000000000000021, 0x02, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"CTR", 0x0000000000000080, 0x02, 0x00000000000000FF, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"TXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
     {"RXR", 0x0000000000000000, 0x03, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
     {"CR", 0x0000000000000000, 0x04, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},

@@ -21,14 +21,23 @@
 #include "errno_diag.h"
 #include "diag_groups.h"
 
-#define UART_CHANNEL_MAX     (11) /* 与原 dev_diags 覆盖集一致（uart0~uart10） */
+/* 《龙芯2K1500处理器用户手册 V1.0》§14.1：12 个 UART 接口 / 13 个控制器。
+   通道 0 是 node 侧控制器（0x1FE001E0）；通道 1~11 对应 APB UART 编号 0x1~0xB
+   （表 14-1 [12:08] 编号），落在 APB 窗口 +ch*0x100。原 dev_diags 覆盖集只有
+   uart0~uart10，手册核对后补齐 uart11。 */
+#define UART_CHANNEL_MAX     (12) /* uart0~uart11 */
 
-/* uart寄存器描述
+/* uart寄存器描述（16550A 兼容，偏移与复位值已按手册 §14.4 核对：
+ *   IIR 复位 0xC1、FCR 复位 0xC0、LCR 复位 0x03，其余 0x00）
  * CYCLE_READ 项的口径：这些是初始化写入后运行期不再改动的模式/流控位。
  *   IER 只在 DLAB=0 视图下有效，参与比较的位为 0x0F，已排除高 4 位；
  *   LCR 的比较位 0x7F 天然排除 bit7 DLAB，业务重配波特率（置 DLAB）期间会短暂失配，
  *   因此约定：运行期波特率不得重配（需重配时由业务暂停该时间片）。
- *   IIR/LSR/MSR/DAT/RFC/TFC 随收发实时变化，不做基准比对。 */
+ *   IIR/LSR/MSR/DAT 随收发实时变化，不做基准比对。
+ * 注：手册 §14.2 的 RFC/TFC 是 node 段 0x1FE00100 处仅对 UART0 有效的两个
+ *   新增计数器，不属于"通道基址+偏移"模型（MISC UART 内部寄存器只有 [07:00]），
+ *   原先按通道内 0x100/0x104 登记会在南桥通道落到下一通道槽位，已删除；
+ *   如需诊断 UART0 的 FIFO 计数，应单独按绝对地址登记。 */
 static reg_t uart_reg[] = {
     {"DAT", 0x0000000000000000, 0x000, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
     {"IER", 0x0000000000000000, 0x001, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
@@ -37,9 +46,7 @@ static reg_t uart_reg[] = {
     {"LCR", 0x0000000000000003, 0x003, 0x000000000000007F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"MCR", 0x0000000000000000, 0x004, 0x00000000000000EF, 8, CYCLE_READ, 0},
     {"LSR", 0x0000000000000000, 0x005, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
-    {"MSR", 0x0000000000000000, 0x006, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
-    {"RFC", 0x0000000000000000, 0x100, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
-    {"TFC", 0x0000000000000000, 0x104, 0x00000000000000FF, 8, NO_NEED_DIAG, 0}};
+    {"MSR", 0x0000000000000000, 0x006, 0x00000000000000FF, 8, NO_NEED_DIAG, 0}};
 #define UART_REG_SIZE (sizeof(uart_reg) / sizeof(uart_reg[ 0 ]))
 
 /* uart时钟寄存器描述

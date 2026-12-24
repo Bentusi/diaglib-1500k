@@ -109,16 +109,19 @@ __attribute__((weak)) void board_emmc_delay_ms(uint32_t ms)
 #define BOARD_GMAC_DESC_BASE (TO_UNCAC(0x24000000ULL))
 #define BOARD_GMAC_BUF_BASE  (TO_UNCAC(0x24001000ULL))
 
-/* ---- CPU 时钟环回：PWM0 输出方波 → PWM1 输入计数比对 ----
-   开发板 PWM0/PWM1 直连（跳线帽/走线）。1MHz 方波、1ms 门控，理论计数 1000；
-   容差先取 10000ppm 覆盖门控量化误差，上板按实测抖动收严。 */
+/* ---- CPU 时钟环回：PWM0 输出方波 → PWM1 脉冲测量比对 ----
+   开发板 PWM0/PWM1 直连（跳线帽/走线）。判定按手册 §17.4.2 的周期锁存模式：
+   slave 置 CTRL.CAPTE 后，full_buffer 锁存一个输入周期的时钟数，
+   期望值 = src_clk_hz/freq_hz = 100000（1kHz 方波、100MHz 输入时钟）；
+   ±1 时钟量化仅 10ppm，容差取 10000ppm 留裕量，上板按实测抖动收严。
+   门控 2ms 恰好覆盖 2 个输入周期（锁存有效性下限，见 diag_feat_pwm.c 前提 6）。 */
 static const diag_pwm_loop_conf_t s_pwm_loop = {
     .master_ch  = 0u,
     .slave_ch   = 1u,
-    .freq_hz    = 1000000u,
+    .freq_hz    = 1000u,
     .tol_ppm    = 10000u,
     .src_clk_hz = 100000000u, /* 南桥 PWM 输入时钟典型 100MHz，随时钟树确认 */
-    .gate_us    = 1000u,
+    .gate_us    = 2000u,
 };
 
 /* ---- SPI NOR：SPI0 片选 0 上的板载 NOR ----

@@ -33,19 +33,24 @@
 #include "diaglib/diag_internal.h"
 #include "diaglib/errno_diag.h"
 
-/* ---- [待手册核对] LS2K1500 I2C 控制器位定义 ----
- * 位定义来自 LS 系列 I2C（DesignWare 派生）常见定义，上板前需逐位与手册核对。
- * 这里集中定义是为了核对时只改这一处，不影响事务流程和寄存器查询。
-   下列位序按 LS 系列 I2C（DesignWare 派生）常见定义填写。上板前须与手册逐一核对：
-   核对无误后可考虑把这些位序移到芯片层（src/periph/diag_i2c.c）以彻底解耦。 */
-#define I2C_CR_ENABLE  (0x01u) /* CTR/CR bit0：控制器使能 */
-#define I2C_CR_START   (0x02u)
-#define I2C_CR_STOP    (0x04u)
-#define I2C_CR_CMD     (0x08u) /* 1=写(发送)，0=读(接收) */
-#define I2C_CR_ACK     (0x10u) /* 主机对收到的字节回 ACK */
-#define I2C_SR_BUSY    (0x01u)
-#define I2C_SR_TIP     (0x02u) /* transfer in progress */
-#define I2C_SR_NACK    (0x04u)
+/* ---- LS2K1500 I2C 控制器位定义（已按《龙芯2K1500处理器用户手册 V1.0》§16.4 核对）----
+ * CTR（0x02，RW）：bit7=EN 模块工作使能、bit6=IEN 中断使能、bit5=Slave_mode（仅 I2C2）。
+ * CR（0x04，W）：命令脉冲位，硬件在字节发送完后自动清零、读恒回 0——
+ *   bit7=STA 起始、bit6=STO 停止、bit5=RD 读方向、bit4=WR 写方向、
+ *   bit3=ACK（1 表示本次传输结束主机不回应答）、bit0=IACK 中断应答。
+ * SR（0x04，R）：bit7=RxACK（1=没收到从机应答，即 NACK）、bit6=Busy、bit5=AL 仲裁丢失、
+ *   bit1=TIP 传输进行中。
+ * 注意：这套位序与 OpenCores I2C（bit0=EN/bit1=START…）不同，旧工程沿用的定义
+ * 已在本次手册核对中纠正；CR 写命令不再携带"使能位"——使能属于 CTR，是持久配置。 */
+#define I2C_CTR_EN     (0x80u) /* CTR bit7：模块工作使能 */
+#define I2C_CR_STA     (0x80u) /* 产生 START 条件 */
+#define I2C_CR_STO     (0x40u) /* 产生 STOP 条件 */
+#define I2C_CR_RD      (0x20u) /* 读方向 */
+#define I2C_CR_WR      (0x10u) /* 写方向 */
+#define I2C_CR_NACK    (0x08u) /* 置 1：本次读结束后主机不回 ACK（收最后一个字节用） */
+#define I2C_SR_RXACK   (0x80u) /* 1=没收到应答（NACK） */
+#define I2C_SR_BUSY    (0x40u)
+#define I2C_SR_TIP     (0x02u)
 
 #define I2C_PROBE_TRIES   (200u)
 #define I2C_PROBE_STEP_US (20u) /* 200×20us = 4ms，够 100kHz 下走完 4 字节事务 */
@@ -103,7 +108,7 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
         return 0; /* 禁用而非误判 */
     }
     /* 控制器未初始化说明板级/引导还没接管该总线，按前提不足跳过而不是误报故障。 */
-    if ((readb(ctr) & I2C_CR_ENABLE) == 0)
+    if ((readb(ctr) & I2C_CTR_EN) == 0)
     {
         DIAG_LOG("diag: i2c bus%lu not initialised by board, probe skipped\r\n", (unsigned long)sl->bus_ch);
         return 0; /* 控制器未被业务/引导初始化：属板级前提未满足，不算诊断错误 */
@@ -114,52 +119,53 @@ static int i2c_probe_slave(const diag_i2c_slave_t *sl)
     s_i2c_probed++;
 
     /*
-     * 写事务：START，发送 addr+写标志，再依次发送寄存器偏移和模板值，最后 STOP。
-     * 每发送一字节后等待控制器空闲并检查 NACK（从设备无应答/地址不对/总线异常）。
+     * 写事务（一次完整传输）：START+地址(写) → 寄存器指针 → 模板值 → STOP。
+     * 每发送一字节后等待控制器空闲；地址字节后检查 RXACK（从设备无应答/地址不对/总线异常）。
      */
     writeb(sl->addr << 1, txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_START | I2C_CR_CMD | I2C_CR_STOP, cr);
-    if ((i2c_wait_idle(sr) != 0) || ((readb(sr) & I2C_SR_NACK) != 0))
+    writeb(I2C_CR_STA | I2C_CR_WR, cr);
+    if ((i2c_wait_idle(sr) != 0) || ((readb(sr) & I2C_SR_RXACK) != 0))
     {
         DIAG_LOG("diag: i2c bus%lu addr 0x%02x write nack/busy timeout\r\n", (unsigned long)sl->bus_ch, sl->addr);
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
     writeb(sl->reg, txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_CMD | I2C_CR_STOP, cr);
+    writeb(I2C_CR_WR, cr);
     if (i2c_wait_idle(sr) != 0)
     {
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
     writeb(sl->pattern, txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_CMD | I2C_CR_STOP, cr);
+    writeb(I2C_CR_WR | I2C_CR_STO, cr);
     if (i2c_wait_idle(sr) != 0)
     {
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
     /*
-     * 读事务：先写地址和寄存器偏移（设置从设备内部地址指针），再发 RESTART 与
-     * addr+读标志，最后从接收寄存器取回一个字节并 STOP。读失败同样恢复控制寄存器。
+     * 读事务：先写地址和寄存器指针（设置从设备内部地址指针），再以 RESTART 发
+     * addr+读标志读回一个字节：末字节按手册置 ACK 位（1=结束时不回应答）并带 STOP，
+     * 最后从接收寄存器取值。读失败同样恢复控制寄存器。
      */
     writeb(sl->addr << 1, txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_START | I2C_CR_CMD, cr);
+    writeb(I2C_CR_STA | I2C_CR_WR, cr);
     if (i2c_wait_idle(sr) != 0)
     {
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
     writeb(sl->reg, txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_CMD, cr);
+    writeb(I2C_CR_WR, cr);
     if (i2c_wait_idle(sr) != 0)
     {
         writeb(cr_orig, cr);
         return ERR_I2C_FUNC;
     }
     writeb((uint8_t)((sl->addr << 1) | 1u), txr);
-    writeb(I2C_CR_ENABLE | I2C_CR_START | I2C_CR_ACK | I2C_CR_STOP, cr); /* CMD=0 → 接收 */
-    if ((i2c_wait_idle(sr) != 0) || ((readb(sr) & I2C_SR_NACK) != 0))
+    writeb(I2C_CR_STA | I2C_CR_RD | I2C_CR_NACK | I2C_CR_STO, cr);
+    if ((i2c_wait_idle(sr) != 0) || ((readb(sr) & I2C_SR_RXACK) != 0))
     {
         DIAG_LOG("diag: i2c bus%lu addr 0x%02x read nack\r\n", (unsigned long)sl->bus_ch, sl->addr);
         writeb(cr_orig, cr);

@@ -33,7 +33,7 @@
 static reg_t can_standard_reg[] = {
     {"cr", 0x01, 0x000, 0x000000000000000e, 8, INIT_VALUE | KEEP_RO | CYCLE_READ, 0}, /* 请求位（初始化/冻结）写模板会改变控制器状态且板测写不进，只读比对 */
     {"cmr", 0x00, 0x001, 0x000000000000009f, 8, NO_NEED_DIAG, 0},
-    {"sr", 0x3c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"sr", 0x3c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0}, /* 手册 §15.2.3 复位 0x00；0x3C 为控制器完成初始化后的运行基准 [上板复测] */
     {"ir", 0x00, 0x003, 0x000000000000001f, 8, INIT_VALUE, 0},
     {"acr", 0x00, 0x004, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"amr", 0x00, 0x005, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
@@ -45,7 +45,14 @@ static reg_t can_standard_reg[] = {
 
 /* can扩展寄存器描述
  * 同 uart_clk：本组是扩展模式的模式切换视图，基准快照按普通偏移直读、不切模式，
- * 因此整组不标 CYCLE_READ（扩展模式本身由 BOOT 阶段的 diag_can_reg 切换并还原）。 */
+ * 因此整组不标 CYCLE_READ（扩展模式本身由 BOOT 阶段的 diag_can_reg 切换并还原）。
+ *
+ * 偏移与复位值已按《龙芯2K1500处理器用户手册 V1.0》§15.2/§15.3 核对：
+ *   MOD=0x00（手册复位 0x01）、SR=0x02（复位 0x00）、EMLR=0x0D（复位 0x60，表值一致）、
+ *   RXERR/TXERR=0x0E/0x0F（手册复位 0x60，表值按 CAN 初始化后的运行基准记 0）。
+ * 注意 INIT_VALUE 比较的是"引导/业务初始化该控制器之后"的运行基准：
+ *   若上电诊断先于 CAN 初始化执行，SR/MOD 会读到复位值而与表基准不符——
+ *   上板首轮请用 diag_reg_baseline_capture 复测确认，必要时把 defaultv 改回复位值。 */
 static reg_t can_extended_reg[] = {
     {"ext_mod", 0x05, 0x000, 0x00000000000000d0, 8, INIT_VALUE | READ_WRITE, 0},
     {"ext_cmr", 0x00, 0x001, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},

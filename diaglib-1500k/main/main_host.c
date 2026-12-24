@@ -103,17 +103,17 @@ static const diag_board_conf_t *app_board_conf(void)
         { "spi",  0x00000001u, 1u }, /* 只有 SPI0 */
         { "gmac", 0x00000003u, 0u }, /* 业务占用：BOOT 禁写（表内无 CYCLE_READ，RUN 也不排） */
         { "dma",  0x00000001u, 0u }, /* BOOT 禁写，但 version 有 CYCLE_READ：RUN 保留只读比对 */
-        /* 环回用到的 PWM0/1 必须允许 BOOT 写：功能项要改 ctrl/full/low/cap_ctrl。 */
+        /* 环回用到的 PWM0/1 必须允许 BOOT 写：功能项要改 ctrl（EN/CAPTE）与 full/low。 */
         { "pwm",  0x00000003u, 1u },
     };
-    /* 主机模型的时基按访问次数计费（每次 3us），1ms 门控本身带量化误差，
-       因此主机演示把容差放宽到 20000ppm；上板后按实测抖动收严。 */
+    /* 判定为周期锁存模式（手册 §17.4.2）：期望值 = src_clk_hz/freq_hz = 100000 时钟数，
+       门控 2ms 覆盖 2 个周期；主机演示把容差放宽到 20000ppm，上板后按实测收严。 */
     static const diag_pwm_loop_conf_t pwm_loop = { .master_ch  = 0u,
                                                    .slave_ch   = 1u,
-                                                   .freq_hz    = 1000000u,
+                                                   .freq_hz    = 1000u,
                                                    .tol_ppm    = 20000u,
                                                    .src_clk_hz = 100000000u,
-                                                   .gate_us    = 1000u };
+                                                   .gate_us    = 2000u };
     /* 诊断扇区取模拟 NOR 末尾两个 4KB 扇区；真实板卡必须避开参数区与固件区 */
     static const diag_spiflash_conf_t spi_nor = { .bus_ch    = 0u,
                                                   .cs        = 0u,

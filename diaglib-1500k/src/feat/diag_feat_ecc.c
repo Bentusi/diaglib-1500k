@@ -8,12 +8,15 @@
  *               1) DDR 必须带 ECC 位（x72 连接方式）且 bootloader 内存训练时使能了 ECC 校验。
  *                  未使能时计数器恒为 0，本项会通过但毫无意义——所以要求板级配置显式填
  *                  ecc->present=1 作为"业主确认已使能"的声明，不填即记为缺失。
- *               2) ECC 计数/状态寄存器上电后可读（不在 power-gated 域、未被 bootloader 关闭统计）。
- *               3) 计数寄存器基址：芯片层未与手册核对前为 0（本项自动禁用），
- *                  核对后填入 src/periph/diag_ddr_ecc.c，或由板级 ecc->cnt_base 覆盖。
+ *               2) 手册 §12.6：ECC 功能只在 32 位内存模式（x72）下可用，板级声明与
+ *                  硬件实际必须同时满足；本项另以 mc_ecc_set[33:32]==0x3 做硬件侧证据，
+ *                  证据不足按"前提未满足"禁用（缺失非故障）。
+ *               3) ECC 计数寄存器上电后可读（不在 power-gated 域、未被 bootloader 关闭统计）。
+ *                  寄存器布局已按手册 §12.7 落表（mc_ecc_set 0x0600 / mc_ecc_cnt 0x0610
+ *                  的 [15:8]/[23:16] / mc_ecc_cs_cnt 0x0618）。
  *               4) 计数语义按"累计值"处理（只比较增量）。若手册为"读清零/写清零"语义，
  *                  在本文件补一次清零即可，判定逻辑与本表都不用动。
- *               5) 位宽按芯片层表里的 bitwidth/mask 处理，计数溢出时按位数自然回绕。
+ *               5) 位宽按芯片层表里的 bitwidth/mask 处理，字段右移对齐后按位数自然回绕。
  *
  *             判定式：
  *               UE 增量 > 0                     → ERR_DDR_ECC（不可纠错，必须报）
@@ -31,28 +34,29 @@
 #include "diaglib/errno_diag.h"
 
 /*
- * 单个 ECC 计数寄存器的解析结果：绝对地址、访问字节宽度、计数比较位。
- * 地址/宽度/比较位都来自芯片层寄存器表（经 diag_reg_lookup 查得），
+ * 单个 ECC 计数寄存器的解析结果：绝对地址、访问字节宽度、字段比较位（已右移对齐）
+ * 与字段起始位移。地址/宽度/比较位都来自芯片层寄存器表（经 diag_reg_lookup 查得），
  * 因此不同芯片只要替换描述表即可，判定逻辑不变。
  */
 typedef struct
 {
     uint64_t addr;
     uint32_t width;
-    uint64_t mask;
+    uint64_t mask;  /* 归一化后的字段宽度（比较/回绕范围） */
+    uint32_t shift; /* 字段在寄存器内的起始位 */
 } ecc_reg_t;
 
 /*
  * 运行期滚动监测状态：
- *   s_ecc_ce / s_ecc_ue / s_ecc_addr：三个计数/地址寄存器的解析结果；
+ *   s_ecc_ce / s_ecc_ue / s_ecc_cs：CE/UE 计数字段与片选累计计数（可选）的解析结果；
  *   s_ecc_last_*：上一次采样值，用来做差得到增量；
  *   s_ecc_*_total：本诊断累计观察到的增量，用于 CE 预算判断和自检核对；
  *   s_ecc_valid：寄存器是否已经成功解析；
  *   s_ecc_seeded：是否已经记录过第一次采样，避免把上电前历史计数算成新增故障。
  */
-static ecc_reg_t s_ecc_ce;      /* 可纠错错误计数 */
-static ecc_reg_t s_ecc_ue;      /* 不可纠错错误计数 */
-static ecc_reg_t s_ecc_addr;    /* 最近一次出错地址（仅日志用，可为 0） */
+static ecc_reg_t s_ecc_ce;      /* 可纠错错误计数（mc_ecc_cnt[15:8]） */
+static ecc_reg_t s_ecc_ue;      /* 不可纠错错误计数（mc_ecc_cnt[23:16]） */
+static ecc_reg_t s_ecc_cs;      /* 每片 CE 累计（mc_ecc_cs_cnt，仅日志用，可为 0） */
 static uint64_t  s_ecc_last_ce; /* 上一次采样的 CE 累计值 */
 static uint64_t  s_ecc_last_ue;
 static uint64_t  s_ecc_ce_total;  /* 本诊断累计观察到的 CE 增量 */
@@ -89,13 +93,20 @@ static int ecc_fetch(ecc_reg_t *out, const char *name)
     out->addr   = 0;
     out->width  = 0;
     out->mask   = 0;
-    if ((reg == NULL) || (base == 0))
+    out->shift  = 0;
+    if ((reg == NULL) || (base == 0) || (reg->mask == 0))
     {
-        return 0; /* 表项未核对（UNCONFIRMED）或基址未知 */
+        return 0; /* 表项不存在或基址未知 */
     }
     out->addr  = base + reg->addr;
     out->width = reg->bitwidth / 8u;
-    out->mask  = reg->mask;
+    /* 把字段掩码右移成"从 bit0 开始的计数宽度"，shift 记录字段起始位；
+       mc_ecc_cnt 这类同一寄存器拆多个字段的表项由此共用读取代码。 */
+    while (((reg->mask >> out->shift) & 1u) == 0u)
+    {
+        out->shift++;
+    }
+    out->mask = reg->mask >> out->shift;
     return 1;
 }
 
@@ -128,7 +139,8 @@ static uint64_t ecc_read(const ecc_reg_t *r)
     {
         v = readl(r->addr);
     }
-    return v & r->mask;
+    /* 先按原始位置截出字段（mask 已归一化，需要左移回 shift 位置），再右移对齐。 */
+    return (v >> r->shift) & r->mask;
 }
 
 /*
@@ -150,11 +162,27 @@ static uint64_t ecc_delta(uint64_t now, uint64_t prev, uint64_t mask)
  */
 static int ecc_fetch_all(void)
 {
-    int have_ce = ecc_fetch(&s_ecc_ce, "ecc_err_cnt");
-    int have_ue = ecc_fetch(&s_ecc_ue, "ecc_uncorr_cnt");
+    int have_ce = ecc_fetch(&s_ecc_ce, "mc_ecc_ce");
+    int have_ue = ecc_fetch(&s_ecc_ue, "mc_ecc_ue");
 
-    (void)ecc_fetch(&s_ecc_addr, "ecc_err_addr"); /* 可选：取不到只是少一条日志信息 */
+    (void)ecc_fetch(&s_ecc_cs, "mc_ecc_cs_cnt"); /* 可选：取不到只是少一条日志信息 */
     return (have_ce && have_ue) ? 1 : 0;
+}
+
+/*
+ * 硬件侧证据：mc_ecc_set[33:32]（ECC 相关功能使能）必须全置起，说明 bootloader
+ * 训练时真的打开了 ECC（手册 §12.6/§12.7）。板级 present=1 只是业主声明，
+ * 声明与硬件不一致时按"前提不足"禁用本项并给出日志，而不是拿恒 0 的计数器空转。
+ */
+static int ecc_hw_enabled(void)
+{
+    ecc_reg_t set;
+
+    if (ecc_fetch(&set, "mc_ecc_set") == 0)
+    {
+        return 0;
+    }
+    return (ecc_read(&set) == set.mask) ? 1 : 0;
 }
 
 /*
@@ -169,7 +197,16 @@ int diag_feat_ecc_ready(void)
     {
         return 0;
     }
-    return ecc_fetch_all();
+    if (!ecc_fetch_all())
+    {
+        return 0;
+    }
+    if (!ecc_hw_enabled())
+    {
+        DIAG_LOG("diag: ddr ecc skipped, mc_ecc_set shows ECC not enabled by bootloader\r\n");
+        return 0;
+    }
+    return 1;
 }
 
 /*
@@ -212,8 +249,8 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
         s_ecc_last_ue = ue;
         if (ue != 0)
         {
-            DIAG_LOG("diag: ddr ecc uncorrectable errors present: ue_cnt=%lu err_addr=0x%lx\r\n",
-                     (unsigned long)ue, (unsigned long)ecc_read(&s_ecc_addr));
+            DIAG_LOG("diag: ddr ecc uncorrectable errors present: ue_cnt=%lu cs_cnt=0x%lx\r\n",
+                     (unsigned long)ue, (unsigned long)ecc_read(&s_ecc_cs));
             return ERR_DDR_ECC;
         }
         return 0;
@@ -230,8 +267,8 @@ int diag_feat_ecc_exec(uint64_t arg, diag_phase_t phase)
     /* 不可纠错错误意味着数据已损坏，无论预算如何都立即判定失败。 */
     if (d_ue != 0)
     {
-        DIAG_LOG("diag: ddr ecc uncorrectable error: ue_cnt=%lu delta=%lu err_addr=0x%lx\r\n", (unsigned long)ue,
-                 (unsigned long)d_ue, (unsigned long)ecc_read(&s_ecc_addr));
+        DIAG_LOG("diag: ddr ecc uncorrectable error: ue_cnt=%lu delta=%lu cs_cnt=0x%lx\r\n", (unsigned long)ue,
+                 (unsigned long)d_ue, (unsigned long)ecc_read(&s_ecc_cs));
         return ERR_DDR_ECC;
     }
 

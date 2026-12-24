@@ -60,19 +60,21 @@
 #define SIM_I2C_FIFO      (8u)
 
 /*
- * 控制器位定义（与 src/feat/diag_feat_i2c.c 保持一致，[待手册核对]）。
- * 这些位的位置来自项目现有驱动；不同厂商 I2C 控制器定义不同，上板前必须对照
- * LS2K1500 手册确认。其中控制寄存器（CR）的 ENABLE/START/STOP/CMD 是“写指令”，
- * 状态寄存器（SR）的 BUSY/TIP/NACK 是“读状态”，虽然共用同一偏移但含义完全不同。
+ * 控制器位定义：已按《龙芯2K1500处理器用户手册 V1.0》§16.4.3/16.4.6/16.4.7 核对，
+ * 与功能层（src/feat/diag_feat_i2c.c）保持一致。CR 的“写指令”位与 SR 的“读状态”位
+ * 共用同一偏移（0x04），含义完全不同：
+ *   CR：bit7=STA(START)、bit6=STO(STOP)、bit5=RD、bit4=WR、bit3=ACK(1=结束不回应答)、bit0=IACK；
+ *   SR：bit7=RxACK(1=没收到应答)、bit6=Busy、bit5=AL、bit1=TIP；
+ *   CTR：bit7=EN 模块工作使能。
  */
-#define SIM_I2C_ENABLE (0x01u)
-#define SIM_I2C_START  (0x02u)
-#define SIM_I2C_STOP   (0x04u)
-#define SIM_I2C_CMD    (0x08u) /* 1=写(发送)，0=读(接收) */
-#define SIM_I2C_ACK    (0x10u)
-#define SIM_I2C_BUSY   (0x01u)
-#define SIM_I2C_TIP    (0x02u)
-#define SIM_I2C_NACK   (0x04u)
+#define SIM_I2C_CTR_EN (0x80u) /* CTR bit7：模块工作使能 */
+#define SIM_I2C_STA    (0x80u) /* CR bit7：产生 START */
+#define SIM_I2C_STO    (0x40u) /* CR bit6：产生 STOP */
+#define SIM_I2C_RD     (0x20u) /* CR bit5：读方向 */
+#define SIM_I2C_WR     (0x10u) /* CR bit4：写方向 */
+#define SIM_I2C_RXACK  (0x80u) /* SR bit7：1=没收到从机应答（NACK） */
+#define SIM_I2C_BUSY   (0x40u) /* SR bit6：总线忙 */
+#define SIM_I2C_TIP    (0x02u) /* SR bit1：传输进行中 */
 
 /*
  * 解析器状态：收到起始条件后先期待从机地址，然后期待 EEPROM 寄存器指针，
@@ -182,10 +184,10 @@ static void sim_i2c_touch(sim_i2c_bus_t *b, sim_i2c_slave_t *sl, uint8_t byte, i
 static void sim_i2c_run(sim_i2c_bus_t *b, uint8_t cmd)
 {
     uint8_t i;
-    int     is_write = ((cmd & SIM_I2C_CMD) != 0) ? 1 : 0;
+    int     is_write = ((cmd & SIM_I2C_WR) != 0) ? 1 : 0;
 
-    b->sr &= (uint8_t)~SIM_I2C_NACK;
-    if ((cmd & SIM_I2C_START) != 0)
+    b->sr &= (uint8_t)~SIM_I2C_RXACK;
+    if ((cmd & SIM_I2C_STA) != 0)
     {
         b->expect = SIM_I2C_EXP_ADDR;
         b->cur    = -1;
@@ -205,7 +207,7 @@ static void sim_i2c_run(sim_i2c_bus_t *b, uint8_t cmd)
             b->expect = SIM_I2C_EXP_REG;
             if ((idx < 0) || ((diag_sim_faulted() & SIM_FAULT_I2C_NAK) != 0))
             {
-                b->sr |= SIM_I2C_NACK; /* 没有这颗从设备，或注入不应答 */
+                b->sr |= SIM_I2C_RXACK; /* 没有这颗从设备，或注入不应答 */
                 b->tx_n = 0;
                 return;
             }
@@ -272,7 +274,7 @@ static uint64_t sim_i2c_read_sr(uint64_t addr, uint32_t width, void *ctx)
     (void)addr;
     (void)width;
     /* 模型把事务当作同步完成：BUSY/TIP 恒为 0，只反映 NACK */
-    return b->sr & (uint64_t)(SIM_I2C_BUSY | SIM_I2C_TIP | SIM_I2C_NACK);
+    return b->sr & (uint64_t)(SIM_I2C_BUSY | SIM_I2C_TIP | SIM_I2C_RXACK);
 }
 
 /* 写 CR：把命令字交给事务状态机执行；命令中的 START/STOP/CMD 位决定事务方向与边界。 */
@@ -358,7 +360,7 @@ void sim_i2c_attach(const diag_board_conf_t *board)
            使能位算在内），这样寄存器级的复位值比对和功能级的"已初始化"判定看的是同一个值。 */
         {
             const reg_t *ctr_reg = diag_reg_lookup("i2c", "CTR");
-            uint64_t     ctr_val = (ctr_reg != NULL) ? ctr_reg->defaultv : SIM_I2C_ENABLE;
+            uint64_t     ctr_val = (ctr_reg != NULL) ? ctr_reg->defaultv : SIM_I2C_CTR_EN;
 
             diag_sim_force(ctr, ctr_val);
         }

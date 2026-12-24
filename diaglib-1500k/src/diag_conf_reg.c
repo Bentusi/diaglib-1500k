@@ -107,9 +107,11 @@ conf_reg_t ls2k1500_conf_reg = {
     },
 
     /* 功能设置寄存器：控制芯片顶层功能组合，低 4 位保留不比较，避免误报 */
+    /* 手册 §4.5 功能设置寄存器默认 3D00_FFBB_BB00_3DE0（原工程表抄作 …1DD0，
+       与手册低 16 位不符，已按 V1.0 更正；mask 排除低 4 位保留位不变） */
     .function = {
         .name = "function",
-        .defaultv = 0x3d00ffbbbb001dd0,
+        .defaultv = 0x3d00ffbbbb003de0,
         .addr = 0x1fe00180,
         .mask = 0xfffffffffffffff0,
         .need_diag = 1,
@@ -153,9 +155,11 @@ conf_reg_t ls2k1500_conf_reg = {
     },
 
     /* 信号路由配置：决定内部互连与引脚功能路径，板级初始化后不应变化 */
+    /* 手册 §4.9 路由设置寄存器默认 0044_BF7C_C000_00F0（原表 0x…F4BF7C40…
+       疑为抄录错位，已按 V1.0 更正） */
     .route_cfg = {
         .name = "route_cfg",
-        .defaultv = 0xf4bf7c400000f0,
+        .defaultv = 0x44bf7cc00000f0,
         .addr = 0x1fe00400,
         .mask = 0xffffffffffffffff,
         .need_diag = 1,
@@ -216,11 +220,13 @@ conf_reg_t ls2k1500_conf_reg = {
      * （类似“同址不同字段”）；所以各项必须按自己的 mask 独立比较，不能把整个地址
      * 当成一个值。引脚复用状态只读比对，不做写测试，避免把正在工作的外设引脚切走。
      */
-    /* 通用配置 0：与 other_cfg 同一地址不同比较位视图，只比较约定配置位 */
+    /* 通用配置 0（手册 §4.13，对北桥设备配置）：基址视图为 0x3ff00000 段
+       （0x1fe00420 是 §4.10 其它功能设置寄存器，两者同偏移不同段）。
+       原表误用 0x1fe00420 与 other_cfg 同址，已按手册更正为 0x3ff00420 */
     .gen_cfg0 = {
         .name = "gen_cfg0",
         .defaultv = 0x70f000f8880000,
-        .addr = 0x1fe00420,
+        .addr = 0x3ff00420,
         .mask = 0xfffcf0ffffffffff,
         .need_diag = 1,
     },

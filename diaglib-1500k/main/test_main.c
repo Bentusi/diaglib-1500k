@@ -306,14 +306,15 @@ static const diag_board_conf_t *full_board(void)
            板级若把该组设成 boot_write=0，环回与裁剪就自相矛盾，这里按具备前提的板子填 */
         { "pwm",  0x00000003u, 1u },
     };
-    /* 容差取 20000ppm：主机模型的时基按访问量计费（3us/次），1ms 门控本身就带 ~3000ppm
-       量化误差（见 diag_feat_pwm.c 硬件前提 7）。上板后应按实测抖动收严。 */
+    /* 手册 §17.4.2 测量模式按“周期锁存”判定：期望值 = src_clk_hz/freq_hz = 100000 个时钟，
+       ±1 时钟量化即 10ppm；门控 2ms 覆盖 2 个输入周期（锁存有效性的下限）。
+       容差取 20000ppm 留足调度抖动余量，上板后按实测收严。 */
     static const diag_pwm_loop_conf_t pwm_loop = { .master_ch  = 0u,
                                                    .slave_ch   = 1u,
-                                                   .freq_hz    = 1000000u,
+                                                   .freq_hz    = 1000u,
                                                    .tol_ppm    = 20000u,
                                                    .src_clk_hz = 100000000u,
-                                                   .gate_us    = 1000u };
+                                                   .gate_us    = 2000u };
     /* 诊断扇区取模拟 NOR（64KB）末尾两个 4KB 扇区，真实板卡须避开参数区与固件区 */
     static const diag_spiflash_conf_t spi_nor = { .bus_ch    = 0u,
                                                   .cs        = 0u,
@@ -729,9 +730,9 @@ int main(void)
         /* 记录未裁剪前的时间片数，后面与裁剪后数量做差值核对。 */
         diag_item_table(&n_before);
 
-        /* 挂上行为模型：功能项 ready() 会到芯片层表里解析寄存器名，模型认领过的
-           UNCONFIRMED 表项（PWM 输入计数、ECC 计数）此刻才算具备前提。
-           本段首次装载前先记录旧时间片数 n_before，用于下面核对“裁剪减少了多少片”。 */
+        /* 挂上行为模型：功能项 ready() 会到芯片层表里解析寄存器名（PWM 测量、
+           ECC 计数等表项已按手册 V1.0 核对，不再需要模型认领），本段首次装载前
+           先记录旧时间片数 n_before，用于下面核对“裁剪减少了多少片”。 */
         diag_sim_wire_board(board);
 
         memset(&cfg, 0, sizeof(cfg));
@@ -744,9 +745,9 @@ int main(void)
         err                     = diag_init(&port, &cfg);
         CHECK(err == 0, "带板级配置 diag_init 成功");
 
-        /* 寄存器级裁剪：uart 11->2（-9）、spi 4->1（-3）、pwm 6->2（-4）= -16 片；
+        /* 寄存器级裁剪：uart 12->2（-10）、spi 4->1（-3）、pwm 6->2（-4）= -17 片；
            功能级时间片是净增项，单独数出来一起核对，避免两个效应混在一个数里。
-           计算关系：(原寄存器片数 + 新增功能片数) - 新总数 = 被裁掉的通道片数 16。 */
+           计算关系：(原寄存器片数 + 新增功能片数) - 新总数 = 被裁掉的通道片数 17。 */
         /* 先数功能级时间片，再按名字定位几个关键寄存器级时间片，分别核对裁剪和阶段归属。 */
         tbl = diag_item_table(&n_after);
         for (i2 = 0; i2 < n_after; i2++)
@@ -756,7 +757,7 @@ int main(void)
                 feat_cnt++;
             }
         }
-        CHECK((n_before + feat_cnt) - n_after == 16, "通道裁剪 16 片 + 功能片 %u 片：时间片 %u -> %u", feat_cnt,
+        CHECK((n_before + feat_cnt) - n_after == 17, "通道裁剪 17 片 + 功能片 %u 片：时间片 %u -> %u", feat_cnt,
               n_before, n_after);
         for (i2 = 0; i2 < n_after; i2++)
         {
@@ -932,7 +933,7 @@ int main(void)
         /* 满配板应恰好建出 10 项功能级时间片（PWM/UART/I2C/GPIO/GMAC/NOR/介质/HPET/ECC 等）。 */
         CHECK(feat_cnt == 10, "十项功能级时间片全部建出并参与上电诊断（实际 %u 项）", feat_cnt);
         /* 自观测计数为零说明功能项虽然返回成功，却没有真正发激励或采样，属于“假通过”。 */
-        CHECK(diag_feat_pwm_counts() > 0, "PWM 环回实测到边沿计数 %llu（门控窗内确有脉冲过来）",
+        CHECK(diag_feat_pwm_counts() > 0, "PWM 环回实测到周期锁存值 %llu（≈src_clk/freq，环回确有信号过来）",
               (unsigned long long)diag_feat_pwm_counts());
         /* I2C 也应真实发起一次事务所访问的从设备，而不是只看配置表就返回通过。 */
         CHECK(diag_feat_i2c_probed() == 1, "I2C 实际发起事务的从设备数 = %u", diag_feat_i2c_probed());
@@ -1149,7 +1150,7 @@ int main(void)
                 uint32_t   chans;
                 int        code;
             } devs[] = {
-                { "uart", diag_uart_reg, 11u, ERR_DIAG_RANGE      },
+                { "uart", diag_uart_reg, 12u, ERR_DIAG_RANGE      },
                 { "spi",  diag_spi_reg,  4u,  ERR_SPI_PARAMETER   },
                 { "i2c",  diag_i2c_reg,  4u,  ERR_DIAG_RANGE      },
                 { "can",  diag_can_reg,  6u,  ERR_DIAG_RANGE      },

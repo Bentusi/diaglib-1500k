@@ -12,23 +12,23 @@
 
 #define PWM_CHANNEL_MAX      (6)
 
-/* pwm寄存器描述
- * CYCLE_READ 只标 ctrl（使能与分频配置）：low_buffer/full_buffer 是周期与占空比较值，
+/* pwm寄存器描述（偏移与位定义已按《龙芯2K1500处理器用户手册 V1.0》§17 核对）
+ * CYCLE_READ 只标 ctrl（使能与模式配置）：low_buffer/full_buffer 是周期与占空比较值，
  * 业务调整波形时会变；若某板卡确认运行期不改波形，可再放开这两条。
  *
- * in_count / cap_ctrl 是给"时钟环回"功能诊断用的输入计数寄存器：
- *   [待手册核对] LS2K1500 手册 PWM 章节确认通道内是否存在输入捕获/边沿计数通道，
- *   以及其偏移与使能位。偏移暂按通道内 0x20/0x24 预留（通道间距 0x100，不与现有三项冲突），
- *   并给这两条打上 UNCONFIRMED：手册核对无误前，寄存器级诊断不读不写，
- *   功能诊断 diag_feat_pwm_loop 也自动禁用（主机模拟里由 PWM 模型"认领"后才参与）。
- *   —— 这也是对硬件设计的一条要求：要做 PWM 时钟环回，slave 侧通道必须具备输入计数能力；
- *      若该芯片没有此能力，环回应改用 GPIO 电平捕获或外部计数器，不能省掉。 */
+ * 手册 §17.3：通道内只有 Low_buffer(+0x4)/Full_buffer(+0x8)/CTRL(+0xC) 三个寄存器；
+ * CTRL 位序 bit0=EN、bit3=OE、bit4=SINGLE、bit5=INTE、bit6=INT（读=中断状态、写1=清中断）、
+ * bit7=RST、bit8=CAPTE（脉冲测量使能）、bit9=INVERT、bit10=DZONE。
+ * ctrl 比较掩码 0x7B9 排除 bit6：它是中断状态/清除位，回读值随总线活动变化，不能当静态基准。
+ *
+ * 脉冲测量能力（供"时钟环回"功能诊断使用）不是独立计数器寄存器：
+ * §17.4.2 规定把 CTRL.CAPTE 置 1 后，硬件把每个完整输入周期的时钟数锁存进
+ * full_buffer（low_buffer 锁存低电平段）。早期工程预留的 in_count/cap_ctrl 两条
+ * （通道内 0x20/0x24）在 2K1500 上不存在，已随手册核对删除——不要再按名字取用。 */
 static reg_t pwm_reg[] = {
     {"low_buffer", 0x00000000, 0x0004, 0x00000000ffffffff, 32, READ_WRITE, 0},
     {"full_buffer", 0x00000000, 0x0008, 0x00000000ffffffff, 32, READ_WRITE, 0},
-    {"ctrl", 0x00000000, 0x000c, 0x00000000000007b9, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* bit6 板测写不进（疑为状态/保留位），暂移出比较 [待手册核对] */
-    {"in_count", 0x00000000, 0x0020, 0x00000000ffffffff, 32, NO_NEED_DIAG | UNCONFIRMED, 0},
-    {"cap_ctrl", 0x00000000, 0x0024, 0x000000000000000fu, 32, NO_NEED_DIAG | UNCONFIRMED, 0},
+    {"ctrl", 0x00000000, 0x000c, 0x00000000000007b9, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0}, /* bit6=INT 状态位不参与比较（手册 §17.3） */
 };
 #define PWM_REG_SIZE (sizeof(pwm_reg) / sizeof(pwm_reg[ 0 ]))
 
