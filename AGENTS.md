@@ -4,16 +4,18 @@ This file provides guidance to the AI agent when working with code in this repos
 
 ## Project
 
-`diaglib-1500k/` — standalone self-diagnosis static library for Loongson LS2K1500 (LoongArch64), Chinese MCUs project (中广核). All code, builds and tests live under `diaglib-1500k/`. Comments/docs are in Chinese; keep new comments in Chinese.
+Repository root == library root — standalone self-diagnosis static library for Loongson LS2K1500 (LoongArch64), Chinese MCUs project (中广核). 目录已去掉一层 `diaglib-1500k/` 嵌套：所有代码、构建与测试都直接位于仓库根目录。 Comments/docs are in Chinese; keep new comments in Chinese.
 
 ## Build & test
 
 - Host regression (no board needed, the primary check after any change):
-  `cd diaglib-1500k && make -f Makefile.host test` — compiles and runs all assertions in `main/test_main.c`; exit 0 = all green.
+  `make -f Makefile.host test` — compiles and runs all assertions in `main/test_main.c`; exit 0 = all green.
 - Same run under sanitizers: `make -f Makefile.host san` (ASan + UBSan, must stay silent).
 - Narrowing/sign audit: `make -f Makefile.host strict` (`-Wshadow -Wconversion -Wsign-conversion` per file, zero warnings expected).
 - Target static library — locally cross-builds with Arch's `loongarch64-linux-gnu` toolchain (delivered builds use Loongson's `loongarch64-gnu-elf`):
-  `cmake -S diaglib-1500k -B build-loongarch -DCMAKE_C_COMPILER=loongarch64-linux-gnu-gcc -DCMAKE_ASM_COMPILER=loongarch64-linux-gnu-gcc && cmake --build build-loongarch`
+  `cmake -S . -B build-loongarch -DCMAKE_C_COMPILER=loongarch64-linux-gnu-gcc -DCMAKE_ASM_COMPILER=loongarch64-linux-gnu-gcc && cmake --build build-loongarch`
+- Board executable (diagnosis static library + main_board linked into ELF/BIN; default minimal bare-metal runtime under `port/board/`):
+  `make -f Makefile.board` → `build-board/libdiag1500k.a`, `build-board/diag_board(.bin)`; override `CROSS_COMPILE`/`BOARD_*` for a real BSP.
 - `src/asm/*.S` is LoongArch assembly — compiled only in the target build, never in host sim (`DIAG_HOST_SIM=ON` / `-DDIAG_HOST_SIM` excludes it).
 - Application entry points: `main/main_host.c` (host sim demo/app, `make -f Makefile.host host`), `main/main_board.c` (board app: boot full diagnosis + periodic `diag_run_step` from idle hook), `main/test_main.c` (regression tests).
 

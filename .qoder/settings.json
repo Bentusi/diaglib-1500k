@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "out=$(make -C diaglib-1500k -f Makefile.host test 2>&1) || { printf 'host regression FAILED:\\n%s\\n' \"$out\" | tail -40 >&2; exit 2; }",
+            "command": "out=$(make -f Makefile.host test 2>&1) || { printf 'host regression FAILED:\\n%s\\n' \"$out\" | tail -40 >&2; exit 2; }",
             "timeout": 120
           }
         ]
