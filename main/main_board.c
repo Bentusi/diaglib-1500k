@@ -70,11 +70,13 @@ extern const diag_board_conf_t g_diag_board_template;
 /*
  * 运行层配置：window_us 取“主控周期 - 各任务实测占用”后的空闲余量。
  * 依据工程周期实测（15ms 周期内任务合计约 9ms，见 port/diag_port_template.c 注释），
- * 这里给 1000us 作为单次 diag_run_step() 的上限；上板后用 diag_run_status().max_span_us
- * 与单项 max_us 复核再收紧或放宽。stop_on_error=0 让上电诊断一次拿到完整故障清单。
+ * 上电模板原给 1000us；2026-12 目标板实测单片最坏约 12ms（慢 APB 读 + HPET/I2C 重试
+ * 路径，overrun 日志最近 1792/11321/11996us），1000us 必然刷超窗告警。这里放宽到
+ * 15000us 作为起点，上板后用 diag_run_status().max_span_us 与单项 max_us 复核，
+ * 随运行期只读项收敛再收紧。stop_on_error=0 让上电诊断一次拿到完整故障清单。
  */
 static const diag_config_t s_diag_cfg = {
-    .window_us           = 1000u,
+    .window_us           = 15000u,
     .ram_bytes_per_slice = 512u,
     .rom_bytes_per_slice = 4096u,
     .group_mask          = DIAG_GRP_ALL,

@@ -52,7 +52,7 @@ static reg_t aes_reg[] = {
     {"aes_data2", 0x0, 0x028, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"aes_data3", 0x0, 0x02c, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"aes_ctr_init", 0x0, 0x030, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
-    {"aes_command", 0x0, 0x034, 0x00000000ffffff07, 32, INIT_VALUE | READ_WRITE, 0},
+    {"aes_command", 0x0, 0x034, 0x00000000ffffff07, 32, INIT_VALUE | KEEP_RO, 0}, /* 2026-12 板测：模板写触发位自清，回读 0x55555515≠期望——与 des_command 同理，命令寄存器不得写模板，改只读比对 */
 };
 #define AES_REG_SIZE (sizeof(aes_reg) / sizeof(aes_reg[ 0 ]))
 

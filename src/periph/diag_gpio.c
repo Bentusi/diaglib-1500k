@@ -40,9 +40,9 @@
  */
 static reg_t node_gpio_reg[] = {
     {"node_gpio_oen", 0xfffffff7, 0x0500, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
-    {"node_gpio_func_en", 0xffff0000, 0x0504, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ,             0}, /* 手册 §19.1.1：FUNC_En 是 0x0500 高 32 位（0x0504 视图），复位 0xFFFF0000，低有效（已按 V1.0 更正） */
+    {"node_gpio_func_en", 0x00000000, 0x0504, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ,             0}, /* 手册 §19.1.1 复位值 0xFFFF0000（低有效），但 2026-12 目标板实测读回 0x0（PMON 未沿用复位值）：基准以板实测为准，旧 MCI 板同为 0x0 */
     {"node_gpio_o", 0x00000000, 0x0508, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE, 0},
-    {"node_gpio_i", 0x00000000, 0x050c, 0x00000000ffffffff, 32, INIT_VALUE, 0},
+    {"node_gpio_i", 0x00000000, 0x050c, 0x00000000ffffffff, 32, NO_NEED_DIAG,             0}, /* 引脚电平采样，无固定期望值（板测读到 0xC0000000）：改由功能级直读对拍证明输入通路，寄存器级不比对 */
     {"node_gpio_int_pol", 0x00000000, 0x0510, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"node_gpio_int_en", 0x00000000, 0x0514, 0x00000000ffffffff, 32, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
 };
@@ -52,8 +52,8 @@ static reg_t node_gpio_reg[] = {
  * 南桥侧 GPIO 寄存器描述（已按《龙芯2K1500处理器用户手册 V1.0》§19.2 核对）：
  * 按 8 位端口展开，每个引脚组包含方向（oen）、输出（o）、
  * 输入（i）和中断控制寄存器，共 8 组。中断极性/使能/触发方式属于配置，标周期读；
- * 中断极性 int_pol0~7 的基准已按手册表 19-2 复位值改为 0x00（原表按板观测 0xFF：
- * 若本工程 PMON/业务确实预置全高极性，上板复测后可改回并注明依据）。
+ * 中断极性 int_pol0~7 的基准按 2026-12 目标板实测回退为 0xFF：板测 PMON 确实把极性
+ * 预置为全高，手册表 19-2 的复位值 0x00 只在复位后立即读才成立——以板观测为准并注明依据。
  * 中断清除和中断状态属于实时/写清寄存器，标记跳过。所有寄存器有效宽度 8 位，
  * 默认值和比较位只覆盖低 8 位，高位保留位不参与，避免保留位实现差异导致误报。
  * CYCLE_READ 只标方向 oen0~7 与中断使能 int_en0~7（共 16 条，纯静态配置）。
@@ -77,14 +77,14 @@ static reg_t southbridge_gpio_reg[] = {
     {"southbridge_gpio_o5", 0x00000000, 0x0015, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
     {"southbridge_gpio_o6", 0x00000000, 0x0016, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
     {"southbridge_gpio_o7", 0x00000000, 0x0017, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_i0", 0x0000000f, 0x0020, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i1", 0x00000000, 0x0021, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i2", 0x00000000, 0x0022, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i3", 0x00000007, 0x0023, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i4", 0x00000000, 0x0024, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i5", 0x00000000, 0x0025, 0x00000000000000ff, 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i6", 0x00000000, 0x0026, 0x00000000000000ff & ~(0x1), 8, INIT_VALUE, 0},
-    {"southbridge_gpio_i7", 0x00000000, 0x0027, 0x00000000000000ff, 8, INIT_VALUE, 0},
+    {"southbridge_gpio_i0", 0x0000000f, 0x0020, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i1", 0x00000000, 0x0021, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i2", 0x00000000, 0x0022, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i3", 0x00000007, 0x0023, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i4", 0x00000000, 0x0024, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i5", 0x00000000, 0x0025, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i6", 0x00000000, 0x0026, 0x00000000000000ff & ~(0x1), 8, NO_NEED_DIAG, 0},
+    {"southbridge_gpio_i7", 0x00000000, 0x0027, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
     {"southbridge_gpio_int_en0", 0x00000000, 0x0030, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"southbridge_gpio_int_en1", 0x00000000, 0x0031, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"southbridge_gpio_int_en2", 0x00000000, 0x0032, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
@@ -93,14 +93,14 @@ static reg_t southbridge_gpio_reg[] = {
     {"southbridge_gpio_int_en5", 0x00000000, 0x0035, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"southbridge_gpio_int_en6", 0x00000000, 0x0036, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
     {"southbridge_gpio_int_en7", 0x00000000, 0x0037, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
-    {"southbridge_gpio_int_pol0", 0x00000000, 0x0040, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol1", 0x00000000, 0x0041, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol2", 0x00000000, 0x0042, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol3", 0x00000000, 0x0043, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol4", 0x00000000, 0x0044, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol5", 0x00000000, 0x0045, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol6", 0x00000000, 0x0046, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
-    {"southbridge_gpio_int_pol7", 0x00000000, 0x0047, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol0", 0x000000ff, 0x0040, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol1", 0x000000ff, 0x0041, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol2", 0x000000ff, 0x0042, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol3", 0x000000ff, 0x0043, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol4", 0x000000ff, 0x0044, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol5", 0x000000ff, 0x0045, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol6", 0x000000ff, 0x0046, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
+    {"southbridge_gpio_int_pol7", 0x000000ff, 0x0047, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
     {"southbridge_gpio_int_edge0", 0x00000000, 0x0050, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
     {"southbridge_gpio_int_edge1", 0x00000000, 0x0051, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},
     {"southbridge_gpio_int_edge2", 0x00000000, 0x0052, 0x00000000000000ff, 8, INIT_VALUE | READ_WRITE, 0},

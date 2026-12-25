@@ -54,7 +54,7 @@ static reg_t can_standard_reg[] = {
  *   若上电诊断先于 CAN 初始化执行，SR/MOD 会读到复位值而与表基准不符——
  *   上板首轮请用 diag_reg_baseline_capture 复测确认，必要时把 defaultv 改回复位值。 */
 static reg_t can_extended_reg[] = {
-    {"ext_mod", 0x05, 0x000, 0x00000000000000d0, 8, INIT_VALUE | READ_WRITE, 0},
+    {"ext_mod", 0x05, 0x000, 0x00000000000000c0, 8, INIT_VALUE | READ_WRITE, 0}, /* 2026-12 板测：bit4 写 1 回读 0（0x50→0x40，PeliCAN MOD 的 AFM 位需先置初始化方可写），模板比较剔除 bit4 */
     {"ext_cmr", 0x00, 0x001, 0x00000000000000ff, 8, NO_NEED_DIAG, 0},
     {"ext_sr", 0x0c, 0x002, 0x00000000000000ff, 8, INIT_VALUE, 0},
     {"ext_ir", 0x00, 0x003, 0x00000000000000ff, 8, INIT_VALUE, 0},

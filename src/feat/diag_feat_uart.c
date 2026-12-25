@@ -27,17 +27,22 @@
 #include "diaglib/errno_diag.h"
 
 /*
- * 16550 兼容串口位定义（协议层常量，不是芯片地址）：
- *   LCR：线路控制寄存器，LOOP 控制内部回环，DLAB 是分频寄存器访问开关；
- *   MCR：调制解调控制寄存器，AFCE 自动流控、OUT2 等控制回环数据通路；
+ * 16550 兼容串口位定义（已按《龙芯2K1500处理器用户手册 V1.0》§14.4.5/§14.4.6 核对，
+ * 协议层常量，不是芯片地址）：
+ *   LCR：线路控制寄存器，只有 bit7 DLAB 与本诊断有关——LCR 里没有环回位，
+ *        bit4 是 eps 奇偶选择位（旧实现按经典 16550 习惯把 LCR bit4 当 LOOP 是错的，
+ *        2026-12 板测 uart0 环回收到 0x00 超时即源于此：环回从未真正打开）；
+ *   MCR：bit4 Loop 才是回环控制位——回环时发送移位寄存器直接连到接收移位寄存器、
+ *        TXD 恒为 1（手册表 14-8）；bit3 OUT2/bit2 OUT1 在回环模式内部连到 DCD/RI，
+ *        需要置起以打开数据通路；bit1 RTSC（发送流控门控）回环期间清零；
  *   IER：中断使能，回环期间关闭接收中断，避免打断轮询；
  *   LSR：线路状态寄存器，DR 表示收到数据，ERR 汇总溢出/校验/帧错误。
  * 诊断不写任何地址常量，寄存器地址全部按名字从芯片层表取。
  */
-#define UART_LCR_LOOP     (0x10u) /* bit4：发送移位器输出接回接收输入 */
-#define UART_LCR_DLAB     (0x80u) /* bit7：本诊断不碰，只在恢复原值时保持不动 */
-#define UART_MCR_AFCE     (0x20u) /* bit5：自动流控，环回期间必须关闭 */
-#define UART_MCR_OUTS     (0x03u) /* OUT1|OUT2：环回模式下使能内部数据通路 */
+#define UART_MCR_LOOP     (0x10u) /* bit4：回环模式（手册表 14-8） */
+#define UART_LCR_DLAB     (0x80u) /* bit7：分频锁存窗口，环回期间强制清掉，结束后恢复原值 */
+#define UART_MCR_OUTS     (0x0Cu) /* bit3 OUT2|bit2 OUT1：回环模式下连到 DCD/RI */
+#define UART_MCR_RTSC     (0x02u) /* bit1：RTS 流控门控，回环期间清零避免限制发送 */
 #define UART_IER_RXIE     (0x01u)
 #define UART_LSR_DR       (0x01u) /* 接收数据就绪 */
 #define UART_LSR_ERR      (0x0Eu) /* OE|PE|FE */
@@ -87,11 +92,11 @@ static int uart_loopback_once(uint64_t dat_addr, uint64_t lsr_addr, uint8_t patt
 }
 
 /*
- * UART 上电内部环回诊断：通过 LCR.LOOP 把发送端内部接回接收端，发两个互补字节
- * （0xA5/0x5A）验证收发数据通路。流程：
+ * UART 上电内部环回诊断：通过 MCR.Loop（手册表 14-8，bit4）把发送移位器接回接收
+ * 移位器，发两个互补字节（0xA5/0x5A）验证收发数据通路。流程：
  *   1) 按名字取 DAT/LCR/MCR/IER/LSR 地址，任一缺失按“禁用”返回 0；
  *   2) 备份 LCR/MCR/IER 原值；
- *   3) 关闭接收中断与自动流控、打开内部环回，保留 DLAB 原值不动；
+ *   3) 关闭接收中断、LCR 清 DLAB、MCR 置 Loop|OUT1|OUT2 并清 RTSC；
  *   4) 清掉残留字节后连续测两个图样，任一失败报 ERR_UART_LOOPBACK；
  *   5) 无论成功失败都恢复三个寄存器原值，避免影响业务串口。
  * 只允许在 BOOT 阶段调用；会写寄存器，运行阶段绝不进入。
@@ -121,13 +126,13 @@ static int uart_loop_diag(const diag_uart_comm_conf_t *uc)
     ier_orig = readb(ier_addr);
 
     /*
-     * 关接收中断（本诊断靠轮询）→ 关自动流控并置 OUT1/OUT2 → 打开 LOOP。
-     * 修改 LCR 时先把 DLAB 位清掉再置 LOOP，写完轮询结束会按原值恢复 DLAB，
-     * 防止分频寄存器窗口被误打开影响波特率配置。
+     * 关接收中断（本诊断靠轮询）→ MCR 置 Loop|OUT1|OUT2、清 RTSC → LCR 只清 DLAB
+     * （DAT/LSR 走正常视图）。环回位历史上误写在 LCR bit4（那是 eps 校验位），
+     * 已按手册表 14-8 移到 MCR bit4；结束时三寄存器都按原值恢复。
      */
     writeb(ier_orig & (uint64_t) ~(UART_IER_RXIE | 0x0Eu), ier_addr);
-    writeb((mcr_orig & (uint64_t)~UART_MCR_AFCE) | UART_MCR_OUTS, mcr_addr);
-    writeb((lcr_orig & (uint64_t)~UART_LCR_DLAB) | UART_LCR_LOOP, lcr_addr);
+    writeb((mcr_orig & (uint64_t)~UART_MCR_RTSC) | UART_MCR_LOOP | UART_MCR_OUTS, mcr_addr);
+    writeb(lcr_orig & (uint64_t)~UART_LCR_DLAB, lcr_addr);
     (void)readb(dat_addr); /* 丢掉 LOOP 打开瞬间可能残留的字节。 */
 
     if (uart_loopback_once(dat_addr, lsr_addr, UART_LOOP_PAT0, &got) != 0)

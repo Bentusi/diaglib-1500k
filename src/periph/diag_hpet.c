@@ -21,7 +21,7 @@
  *   comparator 属 KEEP_RO：写了会打歪业务定时器，且装载值本身随定时周期变化，不可比对。 */
 static reg_t hpet_reg[] = {
     {"general_cap_id", 0x0000000000142203, 0x0000, 0xffffffffffff3fff, 64, INIT_VALUE | CYCLE_READ, 0},
-    {"general_config", 0x0000000000000000, 0x0010, 0x0000000000000001, 64, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"general_config", 0x0000000000000000, 0x0010, 0x0000000000000001, 64, READ_WRITE | CYCLE_READ, 0}, /* bit0 ENABLE_CNF 是环境状态：引导可能没置（2026-12 板测计数器冻结即此因），feat_hpet BOOT 阶段自愈置 1，故去掉写死的 INIT 比对；运行期由收尾重采基线查漂移 */
     {"general_int_sts", 0x0000000000000000, 0x0020, 0x0000000000000007, 64, NO_NEED_DIAG, 0},
     {"main_counter", 0x0000000000000000, 0x00F0, 0x00000000ffffffff, 64, NO_NEED_DIAG, 0},
     {"timer0_config", 0x0000000000000010, 0x0100, 0x000000000000017e, 64, INIT_VALUE | CYCLE_READ, 0},

@@ -49,16 +49,23 @@ static sim_hpet_t g_hpet;
 /*
  * 读主计数器：正常时按虚拟时间惰性换算成计数值并截断低 32 位；
  * 若 HPET_STOP 故障打开，则第一次读时锁存当前值并保持返回，直到关闭故障。
+ * 2026-12 板测语义补齐：general_config bit0 ENABLE_CNF=0 时主计时器停走（手册 §18）。
+ * 模拟按该位门控计数——播种默认值 EN=0 时计数器冻结，feat_hpet_cmp 在 BOOT 置起
+ * EN=1 后才走数，主机回归因此能端到端验证"引导没开表 → 诊断自愈 → 比对正常"链路。
  * 频率换算用 64 位整数避免溢出，截断前先算出完整值再取低 32 位。
  */
+static uint64_t s_sim_gc_addr; /* general_config 地址，0=表里没有（不门控） */
+
 static uint64_t sim_hpet_read_counter(uint64_t addr, uint32_t width, void *ctx)
 {
     sim_hpet_t *h = (sim_hpet_t *)ctx;
     uint64_t    v;
+    int         enabled;
 
     (void)addr;
     (void)width;
-    if ((diag_sim_faulted() & SIM_FAULT_HPET_STOP) != 0)
+    enabled = (s_sim_gc_addr == 0) || ((diag_sim_cell_read(s_sim_gc_addr, 8) & 0x1u) != 0);
+    if ((enabled == 0) || ((diag_sim_faulted() & SIM_FAULT_HPET_STOP) != 0))
     {
         if (!h->stopped)
         {
@@ -93,6 +100,7 @@ void sim_hpet_attach(const diag_board_conf_t *board)
     {
         return;
     }
+    s_sim_gc_addr = diag_reg_addr("hpet", 0, "general_config", NULL, NULL);
     diag_sim_attach(mc, sim_hpet_read_counter, NULL, &g_hpet);
 }
 

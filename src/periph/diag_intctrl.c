@@ -113,23 +113,25 @@ static reg_t node_io_int_reg[] = {
 /*
  * 扩展 IO 中断寄存器描述：包含使能、自动轮转（anti-bounce）、引脚映射、
  * 处理器核路由和触发方式等寄存器，多数为 64 位宽，一次覆盖多个引脚。
- * 本组刻意不标 CYCLE_READ：EXT_IOIen/Ibounce 是中断屏蔽与轮转开关，业务在开闭
- * 中断源时会合法地改写它们，若拿上电值做运行期基准，正常操作会被误判成位翻转。
- * 因此该组只在上电阶段做初值检查与写回自检，运行阶段完全不访问。
+ * 2026-12 目标板实测修正：EXT_IOIen/Ibounce 的值由引导/业务决定（板测全 0，旧基准
+ * 写死全 F 必然误报），去掉 INIT_VALUE，只保留上电写回自检；它们仍刻意不标
+ * CYCLE_READ——业务开闭中断源会合法改写，拿上电值做运行期基准会把正常操作误判成位翻转。
+ * EXT_IOImap_Core0~3 是核路由静态配置：不做写死初值比对（板测 0x0，旧基准 0x1 为旧
+ * PMON 配置结果），改标 CYCLE_READ，由上电收尾重采基线后在运行期查漂移。
  * 状态寄存器和写清除寄存器标记 NO_NEED_DIAG，避免写模板时误清正在上报的中断。
  */
 static reg_t ext_io_int_reg[] = {
     /* 扩展IO中断使能寄存器 */
-    {"EXT_IOIen[63:0]", 0xffffffffffffffff, 0x1600, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIen[127:64]", 0xffffffffffffffff, 0x1608, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIen[191:128]", 0xffffffffffffffff, 0x1610, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIen[255:192]", 0xffffffffffffffff, 0x1618, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
+    {"EXT_IOIen[63:0]", 0xffffffffffffffff, 0x1600, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIen[127:64]", 0xffffffffffffffff, 0x1608, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIen[191:128]", 0xffffffffffffffff, 0x1610, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIen[255:192]", 0xffffffffffffffff, 0x1618, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
 
     /* 扩展IO中断自动轮转使能寄存器 */
-    {"EXT_IOIbounce[63:0]", 0xffffffffffffffff, 0x1680, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIbounce[127:64]", 0xffffffffffffffff, 0x1688, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIbounce[191:128]", 0xffffffffffffffff, 0x1690, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOIbounce[255:192]", 0xffffffffffffffff, 0x1698, 0xFFFFFFFFFFFFFFFF, 64, INIT_VALUE, 0},
+    {"EXT_IOIbounce[63:0]", 0xffffffffffffffff, 0x1680, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIbounce[127:64]", 0xffffffffffffffff, 0x1688, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIbounce[191:128]", 0xffffffffffffffff, 0x1690, 0xFFFFFFFFFFFFFFFF, 64, READ_WRITE, 0},
+    {"EXT_IOIbounce[255:192]", 0xffffffffffffffff, 0x1698, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
 
     /* 扩展IO中断状态寄存器 */
     {"EXT_IOIsr[63:0]", 0x0, 0x1700, 0xFFFFFFFFFFFFFFFF, 64, NO_NEED_DIAG, 0},
@@ -163,10 +165,10 @@ static reg_t ext_io_int_reg[] = {
     /* 中断目标处理器核路由寄存器：路由表按中断号展开（0x1C00~0x1CFF），此处只采样
      * 实际存在的 4 个处理器核（LS2K1500 为 4 核）对应的路由字节。2026-12 板端首测
      * 修正：原先采样 Core254/255 这两个不存在的核，读回恒 0，初值自检必然误报。 */
-    {"EXT_IOImap_Core0", 0x1, 0x1C00, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOImap_Core1", 0x1, 0x1C01, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOImap_Core2", 0x1, 0x1C02, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0},
-    {"EXT_IOImap_Core3", 0x1, 0x1C03, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE, 0}};
+    {"EXT_IOImap_Core0", 0x1, 0x1C00, 0x000000000000000F, 8, READ_WRITE | CYCLE_READ, 0},
+    {"EXT_IOImap_Core1", 0x1, 0x1C01, 0x000000000000000F, 8, READ_WRITE | CYCLE_READ, 0},
+    {"EXT_IOImap_Core2", 0x1, 0x1C02, 0x000000000000000F, 8, READ_WRITE | CYCLE_READ, 0},
+    {"EXT_IOImap_Core3", 0x1, 0x1C03, 0x000000000000000F, 8, READ_WRITE | CYCLE_READ, 0}};
 #define EXT_IO_INT_REG_SIZE (sizeof(ext_io_int_reg) / sizeof(ext_io_int_reg[ 0 ]))
 
 /*

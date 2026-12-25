@@ -31,6 +31,9 @@
  *   IIR 复位 0xC1、FCR 复位 0xC0、LCR 复位 0x03，其余 0x00）
  * CYCLE_READ 项的口径：这些是初始化写入后运行期不再改动的模式/流控位。
  *   IER 只在 DLAB=0 视图下有效，参与比较的位为 0x0F，已排除高 4 位；
+ *   2026-12 目标板实测：控制台固件会把 IER 配成 0x5（开接收中断），初值是纯环境
+ *   状态，写死 0x0 做 INIT 比对必然误报，故 IER 去掉 INIT_VALUE，只留写自检与
+ *   上电收尾重采的运行期基线；
  *   LCR 的比较位 0x7F 天然排除 bit7 DLAB，业务重配波特率（置 DLAB）期间会短暂失配，
  *   因此约定：运行期波特率不得重配（需重配时由业务暂停该时间片）。
  *   IIR/LSR/MSR/DAT 随收发实时变化，不做基准比对。
@@ -40,11 +43,11 @@
  *   如需诊断 UART0 的 FIFO 计数，应单独按绝对地址登记。 */
 static reg_t uart_reg[] = {
     {"DAT", 0x0000000000000000, 0x000, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
-    {"IER", 0x0000000000000000, 0x001, 0x000000000000000F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
+    {"IER", 0x0000000000000000, 0x001, 0x000000000000000F, 8, READ_WRITE | CYCLE_READ, 0},
     {"IIR", 0x00000000000000C1, 0x002, 0x000000000000000F, 8, NO_NEED_DIAG, 0},
     {"FCR", 0x00000000000000C0, 0x002, 0x00000000000000FE, 8, INIT_VALUE, 0},
     {"LCR", 0x0000000000000003, 0x003, 0x000000000000007F, 8, INIT_VALUE | READ_WRITE | CYCLE_READ, 0},
-    {"MCR", 0x0000000000000000, 0x004, 0x00000000000000EF, 8, CYCLE_READ, 0},
+    {"MCR", 0x0000000000000000, 0x004, 0x000000000000001F, 8, READ_WRITE | CYCLE_READ, 0}, /* 手册表 14-8：bit4 Loop/bit3 OUT2/bit2 OUT1/bit1 RTSC/bit0 DTRC 均可写，7:5 保留不参与比较；内部环回诊断要写本寄存器，必须标 READ_WRITE */
     {"LSR", 0x0000000000000000, 0x005, 0x00000000000000FF, 8, NO_NEED_DIAG, 0},
     {"MSR", 0x0000000000000000, 0x006, 0x00000000000000FF, 8, NO_NEED_DIAG, 0}};
 #define UART_REG_SIZE (sizeof(uart_reg) / sizeof(uart_reg[ 0 ]))

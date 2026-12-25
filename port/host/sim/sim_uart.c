@@ -35,7 +35,7 @@
 /*
  * 模型规模：最多 8 个串口通道；一个字节在环回路径上的传输延迟取 100 微秒，
  * 这个值不是芯片真实波特率换算值，而是让诊断的“等待+超时”逻辑有可观察的时间差，
- * 既不会立刻就绪，也不会超过测试里配置的超时上限。每个通道只需保存 DAT/LSR/LCR
+ * 既不会立刻就绪，也不会超过测试里配置的超时上限。每个通道只需保存 DAT/LSR/MCR
  * 三个地址和环回管道状态，其余寄存器（IER/FCR/MCR 等）由普通单元模型处理。
  */
 #define SIM_UART_MAX_CH (8u)
@@ -43,18 +43,18 @@
 
 /*
  * 16550 兼容寄存器位定义：
- *   LCR bit4（LOOP）打开内部环回，诊断靠它把发送端直接接到接收端而不经过外部引脚；
+ *   MCR bit4（Loop）打开内部环回，诊断靠它把发送移位器直接接到接收移位器而不经过外部引脚；
  *   LSR bit0（DR）表示接收缓冲有数据；LSR bit3（FE）表示帧错误；
  *   LSR bit6/7（TEMT/TRDR）表示发送移位器和保持寄存器为空，模型没有发送队列，
  *   所以这两个位恒置 1，保证诊断不会卡在“等发送完成”。
  */
-#define SIM_LCR_LOOP (0x10u)
+#define SIM_MCR_LOOP (0x10u) /* MCR bit4：手册表 14-8 的回环模式位（LCR bit4 是 eps，不是环回） */
 #define SIM_LSR_DR   (0x01u)
 #define SIM_LSR_FE   (0x08u)
 
 /*
  * 单通道环回状态：
- *   - dat/lsr/lcr 是寄存器地址，模型通过直通道读写 lcr 判断环回是否打开；
+ *   - dat/lsr/mcr 是寄存器地址，模型通过直通道读 mcr 判断环回是否打开；
  *   - pending 表示有一个字节正在“线路传输”，ready 表示已到达接收缓冲；
  *   - arrive 是到达时刻（虚拟微秒），读 LSR/DAT 时与当前时间比较实现延迟语义。
  * 模型没有真实发送队列，所以一次只缓存一个字节；诊断每次只发一字节并立即回读，
@@ -64,7 +64,7 @@ typedef struct
 {
     uint64_t dat;    /* DAT（THR/RBR 复用）地址 */
     uint64_t lsr;    /* LSR 地址 */
-    uint64_t lcr;    /* LCR 地址 */
+    uint64_t mcr;    /* MCR 地址（环回位在 bit4） */
     uint8_t  byte;   /* 环回管道里的字节 */
     uint8_t  pending;/* 有一个字节正在"传输中" */
     uint8_t  ready;  /* 字节已到达接收侧 */
@@ -73,10 +73,10 @@ typedef struct
 
 static sim_uart_t g_uart[ SIM_UART_MAX_CH ];
 
-/* 读取 LCR 的 LOOP 位，判断当前是否处于内部环回模式。 */
+/* 读取 MCR 的 Loop 位（表 14-8），判断当前是否处于内部环回模式。 */
 static int sim_uart_loop(const sim_uart_t *u)
 {
-    return ((diag_sim_cell_read(u->lcr, 1) & SIM_LCR_LOOP) != 0) ? 1 : 0;
+    return ((diag_sim_cell_read(u->mcr, 1) & SIM_MCR_LOOP) != 0) ? 1 : 0;
 }
 
 /*
@@ -192,8 +192,8 @@ void sim_uart_attach(const diag_board_conf_t *board)
         u = &g_uart[ ch ];
         u->dat = diag_reg_addr("uart", ch, "DAT", NULL, NULL);
         u->lsr = diag_reg_addr("uart", ch, "LSR", NULL, NULL);
-        u->lcr = diag_reg_addr("uart", ch, "LCR", NULL, NULL);
-        if ((u->dat == 0) || (u->lsr == 0) || (u->lcr == 0))
+        u->mcr = diag_reg_addr("uart", ch, "MCR", NULL, NULL);
+        if ((u->dat == 0) || (u->lsr == 0) || (u->mcr == 0))
         {
             continue; /* 表里没有这套寄存器：不仿真，功能诊断会自行禁用 */
         }

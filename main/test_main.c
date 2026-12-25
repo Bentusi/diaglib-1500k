@@ -1326,11 +1326,11 @@ int main(void)
         CHECK(diag_pci_cfg_addr(9, 0) == 0x800000001a004810ULL, "PCI_ADDR 根复合体槽位与板测日志地址一致（dev=9）");
         CHECK(diag_pci_cfg_addr(0, 1) == 0x800000001a000110ULL, "PCI_ADDR 功能号位不参与设备号（dev=0,func=1）");
 
-        /* I5 上电收尾重采基准（板测误报回归）：bootloader/业务在上电诊断前把带
-           CYCLE_READ 的寄存器配成非默认值时，INIT_VALUE 会在上电阶段报一次初值错，
-           但运行期不得再因“基准≠真实值”对同一状态反复误报——上电诊断收尾会按真实
-           寄存器状态重采基准。这里把 uart0 IER 扰动为 0x5（板测 console 实际值），
-           预期：上电报 ERR_UART_REG_INIT_VAL，随后整轮运行期无 uart 周期误报。 */
+        /* I5 环境态寄存器不误报（2026-12 目标板实测修正的回归钉）：IER 一类寄存器
+           的值由 bootloader/业务决定（板测 uart0 IER=0x5，控制台开接收中断），
+           表里已去掉 INIT_VALUE、保留 READ_WRITE|CYCLE_READ——上电阶段不得再因
+           “实测≠写死基准”报初值错；运行期由上电收尾重采的真实基线兜底，
+           同样不得误报。扰动 uart0 IER 为 0x5 后：上电 0 错、整轮运行 0 错。 */
         {
             diag_config_t mc;
 
@@ -1348,7 +1348,7 @@ int main(void)
             err                    = diag_init(&port, &mc);
             CHECK(err == 0, "I5 前置：扰动后仍能装载");
             err = diag_boot_diag();
-            CHECK(err == ERR_UART_REG_INIT_VAL, "扰动 uart0 IER 后上电报初值错（实际 %d %s）", err, diag_strerror(err));
+            CHECK(err == 0, "扰动 uart0 IER（环境态）上电不再误报初值错（实际 %d %s）", err, diag_strerror(err));
 
             steps = 0;
             do

@@ -102,9 +102,11 @@ __attribute__((weak)) void board_emmc_delay_ms(uint32_t ms)
 }
 
 /*
- * GMAC 内部回环的描述符环与报文缓冲：取 PCIe 设备 4 窗口里的 8KB 非缓存段。
- * 该段开发板上无设备占用，可安全用作回环比对内存；集成到业务工程前仍须
- * 与本工程内存图核对，确保与业务 DMA 段不重叠。
+ * GMAC 内部回环的描述符环与报文缓冲：2026-12 目标板实测修正——0x24000000 是主机
+ * 模拟里假造的 "PCIe 设备 4 窗口"，真实 2K1500 上该段不在 GMAC DMA 可见的内存孔径内，
+ * 板测 gmac0 loopback tx timeout（描述符根本读不到）即此因。上板必须把 desc/buf 改指到
+ * GMAC DMA 实际可达的非缓存内存（按本工程内存图划段，或与移植层工作区共用），
+ * 并确保与业务 DMA 段不重叠；未核对前宁可置 NULL（缺失）也不要留假地址。
  */
 #define BOARD_GMAC_DESC_BASE (TO_UNCAC(0x24000000ULL))
 #define BOARD_GMAC_BUF_BASE  (TO_UNCAC(0x24001000ULL))
@@ -114,7 +116,9 @@ __attribute__((weak)) void board_emmc_delay_ms(uint32_t ms)
    slave 置 CTRL.CAPTE 后，full_buffer 锁存一个输入周期的时钟数，
    期望值 = src_clk_hz/freq_hz = 100000（1kHz 方波、100MHz 输入时钟）；
    ±1 时钟量化仅 10ppm，容差取 10000ppm 留裕量，上板按实测抖动收严。
-   门控 2ms 恰好覆盖 2 个输入周期（锁存有效性下限，见 diag_feat_pwm.c 前提 6）。 */
+   门控 2ms 恰好覆盖 2 个输入周期（锁存有效性下限，见 diag_feat_pwm.c 前提 6）。
+   2026-12 目标板实测 period=0：本板若无 PWM0→PWM1 直连或引脚复用未配成 PWM 功能
+   （§17.2），把本配置置 NULL 按缺失处理，别把没接线判成故障。 */
 static const diag_pwm_loop_conf_t s_pwm_loop = {
     .master_ch  = 0u,
     .slave_ch   = 1u,
@@ -158,7 +162,8 @@ static const diag_gmac_comm_conf_t s_gmac_comm = {
     .buf_len   = DIAG_GMAC_DEF_BUF_LEN,
 };
 
-/* ---- UART 通信：开发板 UART0~3 上电阶段全部做内部环回（LCR.LOOP 自发自收）----
+/* ---- UART 通信：开发板 UART0~3 上电阶段全部做内部环回（MCR.Loop 自发自收，
+   手册表 14-8；旧实现误写 LCR bit4，2026-12 已修正）----
    内部环回不出芯片、与波特率无关，要求该口 BOOT 阶段未被业务持有；
    业务启动后改配 DIAG_UART_TRAFFIC_WATCH 可切为只读流量监控。 */
 static const diag_uart_comm_conf_t s_uart_comms[] = {
@@ -170,19 +175,26 @@ static const diag_uart_comm_conf_t s_uart_comms[] = {
 
 /* ---- I2C 通信：开发板 I2C0 总线上的 EEPROM（24Cxx，7-bit 地址 0x50）----
    探测寄存器 0x00 写入模板 0xA5 后按全位回读比较；总线 1 或其余从设备
-   （RTC/温度传感器）按实贴情况往表里追加。 */
+   （RTC/温度传感器）按实贴情况往表里追加。
+   2026-12 目标板实测：I2C0 CTR=0xA0（EN|Slave_mode），本板固件把 bus0 用作从机，
+   主机探测必然 NACK/超时——按本板原理图换成真正空闲且主机模式的主从组合，
+   或把该条置空（缺失），不要拿被占用的总线做探测。 */
 static const diag_i2c_slave_t s_i2c_slaves[] = {
     { .bus_ch = 0u, .addr = 0x50u, .reg = 0x00u, .pattern = 0xA5u, .mask = 0xFFu },
 };
 
 /* ---- GPIO 直连对：开发板 GPIO0 输出 → GPIO1 输入（跳线帽直连）----
-   两端方向由诊断库配置：输出翻转、输入采样，不构成闭环的单网络不能填入。 */
+   两端方向由诊断库配置：输出翻转、输入采样，不构成闭环的单网络不能填入。
+   2026-12 目标板实测 drive=1 got=0：本板没有该飞线/复用未打开时置空此表（缺失），
+   有对应用 jumper 时按原理图填实际引脚。 */
 static const diag_gpio_pair_t s_gpio_pairs[] = {
     { .out_dev = DIAG_GPIO_DEV_NODE, .out_pin = 0u, .in_dev = DIAG_GPIO_DEV_NODE, .in_pin = 1u },
 };
 
-/* ---- HPET 定时精度比对：主计数器 100MHz vs 移植层时基，纯只读 ----
-   容差 1000ppm 覆盖两片时钟源偏差，上板按实测收紧。 */
+/* ---- HPET 定时精度比对：主计数器 100MHz vs 移植层时基，运行期纯只读 ----
+   容差 1000ppm 覆盖两片时钟源偏差，上板按实测收紧。
+   2026-12 板测：本板引导未置 General Config bit0，主计数器冻结 → 功能级已在
+   BOOT 阶段自愈置位（feat_hpet），无需再改引导；置位后仍不走数才是真故障。 */
 static const diag_hpet_cmp_conf_t s_hpet_cmp = {
     .cnt_hz    = DIAG_HPET_CNT_DEF_HZ,
     .tol_ppm   = 1000u,

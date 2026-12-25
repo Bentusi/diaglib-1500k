@@ -44,7 +44,7 @@ static reg_t gmac_reg[] = {
     {"dma_rx_desc_list", 0x0000000000000000, 0x100c, 0x00000000fffffff0, 32, READ_WRITE, 0},
     {"dma_tx_desc_list", 0x0000000000000000, 0x1010, 0x00000000fffffff0, 32, READ_WRITE, 0},
     {"dma_status", 0x0000000000000000, 0x1014, 0x000000000ff7ffff, 32, NO_NEED_DIAG, 0},
-    {"dma_op_mode", 0x0000000000000000, 0x1018, 0x0000000006f1ffde, 32, READ_WRITE, 0}, /* bit20 板测恒 1（硬连线），移出比较 [待手册核对] */
+    {"dma_op_mode", 0x0000000000000000, 0x1018, 0x0000000006f1ffde, 32, KEEP_RO, 0}, /* 2026-12 板测：模板写回读 0x4515554≠期望，掩码内仍含多枚硬连线/自清位（此前只知 bit20 恒 1）；手册 V1.0 未给本寄存器完整位表（审计 U2），先按只读保护处理，待 V1.1 位表核对后再放开写自检 */
     {"dma_int_enable", 0x0000000000000000, 0x101c, 0x000000000001e7ff, 32, INIT_VALUE | READ_WRITE, 0},
     {"dma_missed_frame", 0x0000000000000000, 0x1020, 0x00000000ffffffff, 32, NO_NEED_DIAG, 0},
     {"dma_rx_int_watchdog", 0x0000000000000000, 0x1024, 0x00000000000000ff, 32, NO_NEED_DIAG, 0},
